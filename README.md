@@ -7,14 +7,14 @@
 
 ## Download the app
 
-[Download the FitCoach 4.1.0 Android APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.0/FitCoach-4.1.0-vc6.apk). Compatible updates arrive through the app. [App scope](docs/APP-SCOPE.md)
+[Download the FitCoach 4.1.1 Android APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.1/FitCoach-4.1.1-vc7.apk). Compatible updates arrive through the app. [App scope](docs/APP-SCOPE.md)
 
-Version 4.1.0 uses runtime **4.1.0**, Android versionCode **6**, package
+Version 4.1.1 uses runtime **4.1.0**, Android versionCode **7**, package
 `com.fitcoach.app` and the existing signing key. Install over the previous app to
 keep local records. The phone APK targets **ARM64** and enables release code and
 resource shrinking. An x86_64 build profile is also available for emulators.
 
-The 4.1.1 Android build is configured for versionCode **7** and the same runtime **4.1.0**. Compatible JavaScript and asset updates use the **preview** OTA channel.
+Compatible JavaScript and asset updates use the **preview** OTA channel.
 Native changes require another APK; `scripts/native-profile.js` guards that boundary.
 
 ### Local Android builds

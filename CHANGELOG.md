@@ -21,7 +21,7 @@ the app's **Profile → App version** both reflect the latest and show "Up to da
 - Editing sleep and work preserves saved notes. Restoring a backup preserves manual and sensor step contributions for newly captured backups, and preserves the last upload time.
 - Onboarding saves the profile, measurements and targets together. Body measurement entry opens the current day's record, automatic targets retain their mode, and shared controls improve focus and accessibility.
 
-This update targets the 4.1.0 runtime. For a first install, [download the Android APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.0/FitCoach-4.1.0-vc6.apk).
+The signed ARM64 APK uses Android versionCode 7 and runtime 4.1.0. Install it over the existing app to keep local records. [Download the APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.1/FitCoach-4.1.1-vc7.apk).
 
 ## v4.1.0 — Recorded timing, your gym and reviewable coaching (2026-11-17)
 

@@ -1,14 +1,12 @@
 {
   "note": "Native profile of the validated release APK. Written by scripts/build-apk.js or native-profile.js --write; read by scripts/release.js.",
-  "apk": "FitCoach-4.1.0-vc6.apk",
-  "recorded": "2026-11-17",
+  "apk": "FitCoach-4.1.1-vc7.apk",
+  "recorded": "2026-12-10",
   "config": {
     "package": "com.fitcoach.app",
-    "version": "4.1.0",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
-    "versionCode": 6,
+    "version": "4.1.1",
+    "runtimeVersion": "4.1.0",
+    "versionCode": 7,
     "allowBackup": false,
     "nativeArtwork": {
       "icon.png": "5f3faf7293b0805944139521504a60b35a3d5c034de60870fbce35884c000832",

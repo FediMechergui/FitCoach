@@ -391,11 +391,13 @@ function RestTimerBanner() {
 
   useEffect(() => {
     if (!restEndsAt) return;
-    const t = setInterval(() => {
-      const r = Math.max(0, Math.round((restEndsAt - Date.now()) / 1000));
+    const update = () => {
+      const r = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
       setRemaining(r);
-      if (r <= 0) clearRest();
-    }, 250);
+      if (r === 0 && useSessionStore.getState().restEndsAt === restEndsAt) clearRest();
+    };
+    update();
+    const t = setInterval(update, 250);
     return () => clearInterval(t);
   }, [restEndsAt, clearRest]);
 

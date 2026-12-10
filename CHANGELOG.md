@@ -10,6 +10,12 @@ the app's **Profile → App version** both reflect the latest and show "Up to da
 
 ---
 
+## v4.1.1 — Workout timing and walk restoration fixes (2026-12-10)
+
+- Completing a timed set preserves its manually entered duration.
+- Rest timers run until their scheduled deadline.
+- Undoing a walk correction restores the original recorded pace.
+
 ## v4.1.0 — Recorded timing, your gym and reviewable coaching (2026-11-17)
 
 - Persisted work, rest, transition and pause clocks, with explicit Start/End set controls,

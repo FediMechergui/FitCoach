@@ -19,6 +19,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.1.1',
+    date: '2026-12-10',
+    title: 'Workout timing and walk restoration fixes',
+    highlights: [
+      'Completing a timed set preserves its manually entered duration.',
+      'Rest timers run until their scheduled deadline.',
+      'Undoing a walk correction restores the original recorded pace.',
+    ],
+  },
+  {
     version: '4.1.0',
     date: '2026-11-17',
     title: 'Recorded timing, your gym and reviewable coaching',

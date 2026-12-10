@@ -13,7 +13,18 @@ export function saveRouteName(id:number,name:string,saved:boolean) {
 export function routeComparisons(name:string) {
   return sqlite.getAllSync<{id:number;start_time:number;distance_m:number;duration_s:number;mode:string}>('SELECT w.id,w.start_time,w.distance_m,w.duration_s,w.mode FROM walk_sessions w JOIN walk_annotations a ON a.walk_id=w.id WHERE a.saved=1 AND a.route_name=? ORDER BY w.start_time DESC',name);
 }
-export function correctWalk(id:number,values:{steps:number;distanceM:number;durationS:number;caloriesBurned:number},reason:string) {
+type Walk = NonNullable<ReturnType<typeof getWalkSession>>;
+type WalkTotals = Pick<Walk, 'steps' | 'distanceM' | 'durationS' | 'caloriesBurned'>;
+
+function updateWalkTotals(old: Walk, totals: WalkTotals, avgPace: number | null) {
+  sqlite.runSync('UPDATE walk_sessions SET steps=?,distance_m=?,duration_s=?,calories_burned=?,avg_pace=? WHERE id=?',
+    totals.steps, totals.distanceM, totals.durationS, totals.caloriesBurned, avgPace, old.id);
+  const day = toISODate(new Date(old.startTime));
+  removeSteps(old.steps, old.distanceM, old.caloriesBurned, day, old.userId);
+  addSteps(totals.steps, totals.distanceM, totals.caloriesBurned, day, old.userId);
+}
+
+export function correctWalk(id:number,values:WalkTotals,reason:string) {
   if(!reason.trim())throw new Error('Add a reason so the correction stays understandable.');
   finiteNumber(values.steps,'Steps',0,200000);if(!Number.isInteger(values.steps))throw new Error('Steps must be a whole number.');
   finiteNumber(values.distanceM,'Distance',0,1000000);finiteNumber(values.durationS,'Time',1,604800);finiteNumber(values.caloriesBurned,'Calories',0,100000);
@@ -21,13 +32,18 @@ export function correctWalk(id:number,values:{steps:number;distanceM:number;dura
     const old=getWalkSession(id);if(!old)throw new Error('Walk not found.');
     const annotation=walkAnnotation(id);const original=annotation?.original_json??JSON.stringify(old);
     sqlite.runSync('INSERT INTO walk_annotations(walk_id,original_json,correction_json,reason,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(walk_id) DO UPDATE SET original_json=excluded.original_json,correction_json=excluded.correction_json,reason=excluded.reason,updated_at=excluded.updated_at',id,original,JSON.stringify(values),reason.trim().slice(0,2000),Date.now());
-    sqlite.runSync('UPDATE walk_sessions SET steps=?,distance_m=?,duration_s=?,calories_burned=?,avg_pace=? WHERE id=?',values.steps,values.distanceM,values.durationS,values.caloriesBurned,values.distanceM>0?values.durationS/(values.distanceM/1000):null,id);
-    const day=toISODate(new Date(old.startTime));
-    removeSteps(old.steps,old.distanceM,old.caloriesBurned,day,old.userId);addSteps(values.steps,values.distanceM,values.caloriesBurned,day,old.userId);
+    updateWalkTotals(old, values, values.distanceM > 0 ? values.durationS / (values.distanceM / 1000) : null);
   });
 }
 export function restoreOriginalWalk(id:number) {
-  const annotation=walkAnnotation(id);if(!annotation?.original_json)return;
-  const original=JSON.parse(annotation.original_json);
-  atomic(()=>{correctWalk(id,{steps:original.steps,distanceM:original.distanceM,durationS:original.durationS,caloriesBurned:original.caloriesBurned},'Restored original recorded totals');sqlite.runSync('UPDATE walk_annotations SET correction_json=NULL WHERE walk_id=?',id);});
+  atomic(() => {
+    const annotation = walkAnnotation(id);
+    if (!annotation?.original_json || !annotation.correction_json) return;
+    const old = getWalkSession(id);
+    if (!old) throw new Error('Walk not found.');
+    const original = JSON.parse(annotation.original_json) as Walk;
+    updateWalkTotals(old, original, original.avgPace ?? null);
+    sqlite.runSync('UPDATE walk_annotations SET correction_json=NULL,reason=?,updated_at=? WHERE walk_id=?',
+      'Restored original recorded totals', Date.now(), id);
+  });
 }

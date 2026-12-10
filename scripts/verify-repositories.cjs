@@ -345,6 +345,32 @@ test('timer transitions roll back atomically and clock reversal never creates ne
   assert.equal(timing.openTiming(id).id,open.id);assert.equal(timing.openTiming(id).ended_at,null);
   session.deleteSession(id);assert.equal(timing.timingRows(id).length,0);
 });
+test('completing a timed set keeps entered durations and fills only missing ones', () => {
+  const timing = require('../src/repositories/timingRepo.ts');
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const id = session.startSession('strength');
+    const exerciseId = native.prepare("SELECT id FROM exercises WHERE tracking_type='reps_weight' LIMIT 1").get().id;
+    const log = session.addExerciseToSession(id, exerciseId);
+    for (const [draft, patch, duration, source] of [
+      [{}, {durationS: 45}, 45, 'manual'],
+      [{durationS: 35}, {}, 35, 'manual'],
+      [{}, {}, 10, 'wall_clock'],
+    ]) {
+      const set = session.addSet(log, {...draft, completed: false});
+      timing.startWork(id, log);
+      now += 10000;
+      session.updateSet(set, {...patch, completed: true});
+      const saved = session.getSessionDetail(id).logs[0].sets.find(row => row.id === set);
+      assert.equal(saved.durationS, duration);
+      assert.equal(saved.durationSource, source);
+      assert.equal(timing.pendingWorkSeconds(id, log), null);
+    }
+    session.deleteSession(id);
+  } finally { Date.now = realNow; }
+});
 test('machine-specific PRs and progression never merge different machines',()=>{
   const gym=require('../src/repositories/gymRepo.ts');const stats=require('../src/repositories/statsRepo.ts');
   const exerciseId=native.prepare("SELECT id FROM exercises WHERE tracking_type='reps_weight' LIMIT 1").get().id;
@@ -366,14 +392,18 @@ test('machine-specific PRs and progression never merge different machines',()=>{
 test('activity corrections preserve originals and adjust contributions once',()=>{
   const activity=require('../src/repositories/activityRepo.ts');
   const review=require('../src/repositories/walkReviewRepo.ts');
-  const id=activity.saveWalkSession({mode:'walk',startTime:Date.now()-100000,endTime:Date.now(),steps:100,distanceM:70,durationS:100,caloriesBurned:10,source:'gps'});
+  const id=activity.saveWalkSession({mode:'walk',startTime:Date.now()-100000,endTime:Date.now(),steps:100,distanceM:70,durationS:100,caloriesBurned:10,source:'gps',avgPace:1400});
+  const original = activity.getWalkSession(id);
   review.correctWalk(id,{steps:80,distanceM:50,durationS:90,caloriesBurned:8},'Vehicle segment correction');
   assert.equal(activity.getWalkSession(id).steps,80);
   assert.equal(JSON.parse(review.walkAnnotation(id).original_json).steps,100);
   review.correctWalk(id,{steps:80,distanceM:50,durationS:90,caloriesBurned:8},'Same correction');
   assert.equal(JSON.parse(review.walkAnnotation(id).original_json).steps,100);
-  review.restoreOriginalWalk(id);assert.equal(activity.getWalkSession(id).steps,100);
+  review.restoreOriginalWalk(id);assert.deepEqual(activity.getWalkSession(id), original);
   assert.equal(review.walkAnnotation(id).correction_json,null);
+  const restoredAnnotation = review.walkAnnotation(id);
+  review.restoreOriginalWalk(id);
+  assert.deepEqual(review.walkAnnotation(id), restoredAnnotation);
   activity.deleteWalkSession(id);assert.equal(review.walkAnnotation(id),undefined);
 });
 test('version 43 backups remain supported with empty newly introduced tables',()=>{

@@ -203,8 +203,10 @@ export function updateSet(setId: number, patch: SetDraft): void {
         const measured = pendingWorkSeconds(log.sessionId, log.id);
         if (measured != null) {
           stopWork(log.sessionId, log.id);
-          values.durationS = measured;
-          values.durationSource = 'wall_clock';
+          if (patch.durationS === undefined && row.durationS == null) {
+            values.durationS = measured;
+            values.durationSource = 'wall_clock';
+          }
           attachWorkToSet(log.sessionId, log.id, row.id);
         }
       }

@@ -14,7 +14,7 @@ Version 4.1.0 uses runtime **4.1.0**, Android versionCode **6**, package
 keep local records. The phone APK targets **ARM64** and enables release code and
 resource shrinking. An x86_64 build profile is also available for emulators.
 
-Compatible JavaScript and asset updates continue on the **preview** OTA channel.
+The 4.1.1 Android build is configured for versionCode **7** and the same runtime **4.1.0**. Compatible JavaScript and asset updates use the **preview** OTA channel.
 Native changes require another APK; `scripts/native-profile.js` guards that boundary.
 
 ### Local Android builds
@@ -499,14 +499,9 @@ titled, "Latest"-badged entry (not just a bare tag). Add a new entry to the top 
 - Installed apps **download the update on launch** and apply it on the next start; **Profile →
   App version** shows the release and an **"Up to date ✓"** status.
 - **Profile → Check for app updates** downloads and applies immediately.
-- The changelog "version" is a display label, decoupled from the native `version` /
-  `runtimeVersion` (which stays fixed so OTA compatibility never breaks).
-- `runtimeVersion: { policy: 'appVersion' }` guards compatibility: an update only
-  applies to builds whose native runtime matches, so a JS update can never land on
-  an APK missing its native modules.
-- **Native changes** (new permissions, new native modules, SDK upgrades) still
-  require a rebuild: `npm run build:apk`. Rule of thumb — if `package.json` gained
-  a native dependency or `app.config.ts` changed, rebuild; otherwise `update:push`.
+- The changelog supplies the display label. APK version names and Android version codes are configured in `app.config.ts`.
+- Compatible APKs use the same explicit `runtimeVersion`. The 4.1.0 APK derives that value from its app version and the 4.1.1 build pins it to `4.1.0`.
+- Changes to native modules, native config or permissions require a new runtime and APK. The release command checks the native profile against the validated APK before publishing an OTA update.
 
 ## Scripts
 

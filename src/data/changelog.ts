@@ -1,11 +1,8 @@
 /**
  * In-app changelog / patch notes.
  *
- * `version` here is a DISPLAY release label and is intentionally decoupled from
- * the native app version (`app.config.ts` → `version`), which must stay stable
- * because `runtimeVersion: { policy: 'appVersion' }` ties over-the-air update
- * compatibility to it. Bumping a changelog release ships via `eas update` and
- * does NOT change the runtime, so OTA keeps working on the installed APK.
+ * `version` is the display label for this release. Expo matches updates to the
+ * runtime configured in app.config.ts. Compatible APK and OTA releases share that runtime.
  *
  * Newest entry first. `APP_RELEASE` is what the app shows as "current version".
  */

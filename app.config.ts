@@ -9,7 +9,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'FitCoach',
   slug: 'fitcoach',
   owner: 'fedimechergui',
-  version: '4.1.0',
+  version: '4.1.1',
   orientation: 'portrait',
   icon: './assets/icon.png',
   scheme: 'fitcoach',
@@ -26,12 +26,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // has to carry it here, or it would never see an over-the-air update.
     requestHeaders: { 'expo-channel-name': 'preview' },
   },
-  // Updates only apply to builds with the same native runtime — appVersion
-  // policy ties that to `version`, so a JS update can never land on an APK
-  // whose native modules don't match it.
-  runtimeVersion: {
-    policy: 'appVersion',
-  },
+  // Both 4.1 APKs use the same native modules. Bump the runtime when their native contract changes.
+  runtimeVersion: '4.1.0',
   splash: {
     image: './assets/splash.png',
     resizeMode: 'contain',
@@ -43,7 +39,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Runtime 4.1.0 adds on-device OCR, Health Connect and a home-screen widget. The same signing
     // identity and higher versionCode preserve existing installations and data.
     // Later JS-only releases stay on runtime 4.1.0 and the preview OTA channel.
-    versionCode: 6,
+    versionCode: 7,
     allowBackup: false,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',

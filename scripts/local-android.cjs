@@ -76,7 +76,7 @@ for (const name of ['TEMP', 'TMP', 'npm_config_cache']) process.env[name] = env[
 const now = profile.currentProfile();
 const stamp = path.join(builds, 'local-native-profile.json');
 const old = fs.existsSync(stamp) ? JSON.parse(fs.readFileSync(stamp, 'utf8')) : null;
-if (args.has('--clean') || !fs.existsSync(android) || !old || profile.differences(old, now).length || old.config.versionCode !== now.config.versionCode) {
+if (args.has('--clean') || !fs.existsSync(android) || !old || profile.differences(old, now, { forBuild: true }).length) {
   const pkgPath = path.join(root, 'package.json');
   const before = fs.readFileSync(pkgPath);
   const result = spawnSync(win ? 'npx.cmd' : 'npx', ['expo', 'prebuild', '--platform', 'android', '--no-install', ...(args.has('--clean') ? ['--clean'] : [])], { cwd: root, env: { ...env, CI: '1' }, stdio: 'inherit', shell: win });
@@ -153,7 +153,7 @@ const tasks = args.has('--configure') ? ['help'] : args.has('--native-check') ? 
 const compilationStartedAt = Date.now();
 execute(gradleCommand, [...tasks, '--no-daemon', '--max-workers=1', '--no-watch-fs', ...(args.has('--diagnose') ? ['--stacktrace'] : []), ...(args.has('--all-abis') ? [] : [`-PreactNativeArchitectures=${emulator ? 'x86_64' : 'arm64-v8a'}`])], { cwd: android, env, stdio: 'inherit' });
 if (args.has('--configure') || args.has('--native-check')) process.exit(0);
-if (profile.differences(now, profile.currentProfile()).length) fail('Native source changed during compilation. Rerun the build before publishing this artifact.');
+if (profile.differences(now, profile.currentProfile(), { forBuild: true }).length) fail('Native source changed during compilation. Rerun the build before publishing this artifact.');
 const extension = bundle ? 'aab' : 'apk';
 const artifact = path.join(android, 'app/build/outputs', bundle ? 'bundle' : 'apk', 'release', `app-release.${extension}`);
 if (!fs.existsSync(artifact)) fail('Gradle finished without producing the release artifact.');

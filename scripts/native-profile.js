@@ -62,7 +62,7 @@ function nativeConfig() {
   return {
     package: c.android?.package ?? null,
     version: c.version,
-    runtimeVersion: c.runtimeVersion,
+    runtimeVersion: c.android?.runtimeVersion ?? c.runtimeVersion,
     versionCode: c.android?.versionCode ?? null,
     allowBackup: c.android?.allowBackup ?? null,
     nativeArtwork: Object.fromEntries(['icon.png', 'adaptive-icon.png', 'splash.png'].map(name => [name,
@@ -89,8 +89,14 @@ function readBaseline() {
   return fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : null;
 }
 
-/** Plain-language differences between two profiles; empty when an update is safe. */
-function differences(base, now) {
+function effectiveRuntime(config) {
+  if (typeof config.runtimeVersion === 'string' && config.runtimeVersion) return config.runtimeVersion;
+  if (config.runtimeVersion?.policy === 'appVersion' && config.version) return config.version;
+  throw new Error('Unknown Expo runtime policy. Resolve its Android runtime before releasing.');
+}
+
+/** Compare the OTA contract. APK builds also need the exact binary version fields. */
+function differences(base, now, { forBuild = false } = {}) {
   const out = [];
   const cmp = (label, a, b) => {
     if (JSON.stringify(a) === JSON.stringify(b)) return;
@@ -105,8 +111,11 @@ function differences(base, now) {
     out.push(`${label}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
   };
   for (const k of Object.keys({ ...base.config, ...now.config })) {
-    // versionCode alone does not reach installed apps: it is checked on the next APK, not here.
-    if (k === 'versionCode') continue;
+    if (!forBuild && (k === 'version' || k === 'versionCode')) continue;
+    if (!forBuild && k === 'runtimeVersion') {
+      cmp('Android runtime', effectiveRuntime(base.config), effectiveRuntime(now.config));
+      continue;
+    }
     cmp(`config.${k}`, base.config[k], now.config[k]);
   }
   for (const k of [...new Set([...Object.keys(base.dependencies), ...Object.keys(now.dependencies)])].sort()) cmp(`native dependency ${k}`, base.dependencies[k], now.dependencies[k]);
@@ -117,12 +126,16 @@ function differences(base, now) {
 
 function writeBaseline(apk) {
   const profile = currentProfile();
+  const previous = readBaseline();
+  if (previous && effectiveRuntime(previous.config) === effectiveRuntime(profile.config) && differences(previous, profile).length) {
+    throw new Error('The native profile changed. Assign a new runtime before recording the APK baseline.');
+  }
   const body = { note: 'Native profile of the validated release APK. Written by scripts/build-apk.js or native-profile.js --write; read by scripts/release.js.', apk: apk ?? null, recorded: new Date().toISOString().slice(0, 10), ...profile };
   fs.writeFileSync(BASELINE, JSON.stringify(body, null, 2) + '\n');
   return body;
 }
 
-module.exports = { currentProfile, readBaseline, differences, writeBaseline, BASELINE };
+module.exports = { effectiveRuntime, currentProfile, readBaseline, differences, writeBaseline, BASELINE };
 
 if (require.main === module) {
   if (process.argv.includes('--write')) {

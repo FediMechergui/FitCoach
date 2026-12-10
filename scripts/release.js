@@ -145,7 +145,7 @@ function quiet(cmd) {
     );
   }
   console.log(`✓ Same native side as ${base.apk ?? 'the installed APK'}`);
-  expectedRuntime = base.config.runtimeVersion?.policy === 'appVersion' ? base.config.version : String(base.config.runtimeVersion);
+  expectedRuntime = np.effectiveRuntime(base.config);
 }
 if (checkOnly) {
   console.log(`\n✓ v${version} would land as an OTA update on runtime ${expectedRuntime}. Nothing was published (--check).`);

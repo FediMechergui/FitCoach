@@ -93,9 +93,9 @@ function notesForVersion(v) {
 
 const checkOnly = process.argv.includes('--check');
 const message = process.argv.slice(2).filter((a) => a !== '--check').join(' ').trim() || title;
-const branch = 'preview';
+const channel = 'preview';
 
-console.log(`\nReleasing FitCoach v${version} to channel "${branch}"`);
+console.log(`\nReleasing FitCoach v${version} to channel "${channel}"`);
 console.log(`Patch note: ${message}`);
 
 // ── 0. Preflight: nothing is published that cannot land ──────────────────────
@@ -113,12 +113,11 @@ function quiet(cmd) {
   }
 }
 {
-  const dirty = capture('git status --porcelain --untracked-files=no');
+  const dirty = capture('git status --porcelain');
   if (dirty) stop(`uncommitted changes — the update must be exactly a commit:\n${dirty}`);
-  tryCapture('git fetch -q origin');
-  const ahead = tryCapture('git rev-list --count @{u}..HEAD');
-  if (ahead === null) stop('this branch has no upstream to compare with; push it first.');
-  if (Number(ahead) > 0) stop(`${ahead} commit(s) not pushed — push before releasing.`);
+  if (tryCapture('git fetch -q origin') === null) stop('could not refresh the remote branch.');
+  const upstream = tryCapture('git rev-parse @{u}');
+  if (upstream !== capture('git rev-parse HEAD')) stop('the current commit must match the upstream branch before releasing.');
   console.log('\n✓ Committed and pushed');
 
   const tsc = quiet('npx tsc --noEmit');
@@ -154,31 +153,21 @@ if (checkOnly) {
 }
 
 // ── 1. Publish the OTA update ────────────────────────────────────────────────
-run(`eas update --branch ${branch} --message "v${version}: ${shellSafe(message)}"`);
+const releaseCommit = capture('git rev-parse HEAD');
+const published = JSON.parse(capture(`eas update --channel ${channel} --message "v${version}: ${shellSafe(message)}" --json --non-interactive`));
+const android = published.find(update => String(update.platform).toLowerCase() === 'android');
+if (!android || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(android.group)) {
+  throw new Error('EAS did not return an Android update group. Check the Expo dashboard before retrying.');
+}
 
 // ── 1b. Read it back: tag and announce only an update that is live ───────────
 {
-  let latest = null;
-  try {
-    const list = JSON.parse(capture(`eas update:list --branch ${branch} --json --non-interactive --limit 1`));
-    latest = (list.currentPage || [])[0] || null;
-  } catch (e) {
-    console.error('\n✗ Could not read the update back from EAS:', e.message);
-  }
-  const ok =
-    latest &&
-    String(latest.message || '').includes(`v${version}:`) &&
-    latest.runtimeVersion === expectedRuntime &&
-    /android/.test(String(latest.platforms || ''));
-  if (!ok) {
-    console.error(
-      `\n✗ The newest update on "${branch}" is not v${version} for Android on runtime ${expectedRuntime}:\n  ` +
-        JSON.stringify(latest) +
-        '\nNo tag and no GitHub Release were made. Check https://expo.dev and run the release again.'
-    );
-    process.exit(1);
-  }
-  console.log(`\n✓ Live: v${version} is the newest update on "${branch}" for runtime ${expectedRuntime} (group ${latest.group}).`);
+  const updates = JSON.parse(capture(`eas update:view ${android.group} --json`));
+  const verified = updates.some(update => update.id === android.id && update.group === android.group &&
+    String(update.platform).toLowerCase() === 'android' && update.runtimeVersion === expectedRuntime &&
+    update.message === android.message && update.gitCommitHash === releaseCommit);
+  if (!verified) throw new Error('Published Android update did not match the release commit and runtime. Check the Expo dashboard before retrying.');
+  console.log(`\n✓ Verified v${version} on "${channel}" for runtime ${expectedRuntime} (group ${android.group}).`);
 }
 
 // ── 2. Tag the release in git (unique even if the version repeats) ────────────
@@ -193,7 +182,8 @@ try {
   run(`git push origin ${tag}`);
   console.log(`\n✓ Tagged ${tag} and pushed.`);
 } catch (e) {
-  console.warn('\n⚠ Update published, but tagging failed:', e.message);
+  console.error('\nOTA published, but the Git tag failed:', e.message);
+  process.exit(1);
 }
 
 // ── 3. Publish a GitHub Release for the tag ──────────────────────────────────
@@ -211,7 +201,7 @@ function publishViaGh() {
   const tmp = path.join(require('os').tmpdir(), `fitcoach-release-${tag}.md`);
   fs.writeFileSync(tmp, releaseBody, 'utf8');
   try {
-    run(`gh release create ${tag} --title "${shellSafe(releaseTitle)}" --notes-file "${tmp}" --latest`);
+    run(`gh release create ${tag} --verify-tag --title "${shellSafe(releaseTitle)}" --notes-file "${tmp}" --latest`);
     return true;
   } finally {
     fs.rmSync(tmp, { force: true });
@@ -281,11 +271,9 @@ function publishViaApi() {
   }
   if (!published) published = await publishViaApi();
   if (!published) {
-    console.warn(
-      `\n⚠ Skipped GitHub Release (no gh CLI and no GITHUB_TOKEN). ` +
-        `The tag "${tag}" is pushed — publish it manually at:\n` +
-        (slug ? `  https://github.com/${slug}/releases/new?tag=${tag}` : '  <repo>/releases/new')
-    );
+    console.error(`OTA published and tag ${tag} pushed. GitHub release creation is still pending.`);
+    process.exitCode = 1;
+    return;
   }
   console.log(`\n✓ Released v${version}. Installed apps will update on next launch.`);
 })();

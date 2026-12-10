@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Screen } from '@/components/ui/Screen';
 import { Card } from '@/components/ui/Card';
 import { Text } from '@/components/ui/Text';
@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Row } from '@/components/ui/misc';
-import { plannedSessions, savePlannedSession, skipPlanned, linkPlanned, deletePlanned, weeklyReview, type CalendarEntry } from '@/repositories/calendarRepo';
+import { plannedSessions, savePlannedSession, skipPlanned, deletePlanned, weeklyReview, type CalendarEntry } from '@/repositories/calendarRepo';
 import { getRoutine, listRoutines } from '@/repositories/routinesRepo';
 import { useSessionStore } from '@/stores/sessionStore';
 import { addDays, todayISO } from '@/lib/date';
@@ -17,13 +17,23 @@ export function TrainingCalendarScreen() {
   const navigation=useNavigation();const store=useSessionStore();
   const [date,setDate]=useState(todayISO());const [title,setTitle]=useState('');const [routine,setRoutine]=useState<number|null>(null);
   const [entries,setEntries]=useState(plannedSessions);const [editing,setEditing]=useState<number|undefined>();const [offset,setOffset]=useState(0);
-  const reload=()=>setEntries(plannedSessions());const review=weeklyReview(offset),prior=weeklyReview(offset+1);
+  const reload = useCallback(() => setEntries(plannedSessions()), []);
+  useFocusEffect(reload);
+  const review=weeklyReview(offset),prior=weeklyReview(offset+1);
   const begin=(entry:CalendarEntry)=>{
     if(entry.session_id){navigation.navigate(entry.status==='active'?'ActiveSession':'SessionDetail',{sessionId:entry.session_id});return;}
     if(store.activeId){Alert.alert('Workout already running','Finish the current workout before starting this plan.');return;}
     const r=entry.routine_id?getRoutine(entry.routine_id):undefined;
-    store.begin(r?.sessionType??'strength',{label:entry.title,prescription:r?.prescription});
-    const id=useSessionStore.getState().activeId;if(id){linkPlanned(entry.id,id);reload();navigation.navigate('ActiveSession',{sessionId:id});}
+    try {
+      store.begin(r?.sessionType ?? 'strength', {
+        label: entry.title, style: r?.style ?? undefined, prescription: r?.prescription, calendarEntryId: entry.id,
+      });
+      const id = useSessionStore.getState().activeId;
+      if (id) navigation.navigate('ActiveSession', {sessionId: id});
+    } catch (error) {
+      reload();
+      Alert.alert('Calendar', (error as Error).message);
+    }
   };
   return <Screen><Text variant="h2">Calendar & weekly review</Text>
     <Card style={{gap:10}}><Text variant="h3">{editing?'Edit plan':'Plan a workout'}</Text><Input label="Date (YYYY-MM-DD)" value={date} onChangeText={setDate}/><Input label="Session name" value={title} onChangeText={setTitle}/><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}><Chip label="Open workout" active={routine==null} onPress={()=>setRoutine(null)}/>{listRoutines().map(r=><Chip key={r.id} label={r.name} active={routine===r.id} onPress={()=>{setRoutine(r.id);if(!title)setTitle(r.name);}}/>)}</View>

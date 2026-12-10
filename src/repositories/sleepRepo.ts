@@ -23,7 +23,7 @@ export function logSleep(
       quality: data.quality ?? null,
       bedtime: data.bedtime ?? null,
       wakeTime: data.wakeTime ?? null,
-      notes: data.notes ?? null,
+      notes: data.notes === undefined ? previous?.notes ?? null : data.notes,
     };
     if (previous) db.update(sleepLogs).set(values).where(eq(sleepLogs.id, previous.id)).run();
     else db.insert(sleepLogs).values(values).run();

@@ -15,6 +15,8 @@ import { useUserStore } from '@/stores/userStore';
 import { ACTIVITY_LABELS, GOAL_LABELS, GOAL_NOTES, GOAL_ORDER, type ActivityLevel, type Goal } from '@/lib/calories';
 import { EXPERIENCE_LEVELS, LEVEL_BLURBS, LEVEL_LABELS, levelOrDefault, type ExperienceLevel } from '@/lib/level';
 import { BODY_TYPE_BLURB, BODY_TYPE_LABELS, type BodyType } from '@/lib/bodyType';
+import { todayISO } from '@/lib/date';
+import { isCalendarDate } from '@/lib/validation';
 import type { Gender } from '@/db/schema';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -29,7 +31,6 @@ export function EditProfileScreen() {
   const navigation = useNavigation<Nav>();
   const user = useUserStore((s) => s.user);
   const updateProfile = useUserStore((s) => s.updateProfile);
-  const recalc = useUserStore((s) => s.recalcTargets);
 
   const [name, setName] = useState(user?.name ?? '');
   const [gender, setGender] = useState<Gender>(user?.gender ?? 'male');
@@ -57,9 +58,9 @@ export function EditProfileScreen() {
     );
   }
 
-  const birthdateValid = /^\d{4}-\d{2}-\d{2}$/.test(birthdate.trim());
-  const heightNum = parseFloat(height);
-  const heightValid = !height || (heightNum > 100 && heightNum < 250);
+  const birthdateValid = isCalendarDate(birthdate.trim()) && birthdate.trim() <= todayISO();
+  const heightNum = Number(height);
+  const heightValid = !height || (heightNum >= 100 && heightNum <= 250);
   const canSave = !!name.trim() && birthdateValid && heightValid && !saving;
 
   const save = () => {
@@ -77,11 +78,11 @@ export function EditProfileScreen() {
         rateOfChange: rate,
         bodyType,
       });
-      const newGoal = recalc();
+      const newGoal = useUserStore.getState().goal;
       Alert.alert(
         'Profile updated ✓',
         newGoal
-          ? `Your targets were recalculated:\n\n${newGoal.calorieTarget} kcal · P ${newGoal.proteinG}g · C ${newGoal.carbsG}g · F ${newGoal.fatG}g`
+          ? `Your ${newGoal.manual ? 'manual' : 'daily'} targets:\n\n${newGoal.calorieTarget} kcal · P ${newGoal.proteinG}g · C ${newGoal.carbsG}g · F ${newGoal.fatG}g`
           : 'Saved. Log a weigh-in so calorie targets can be calculated.',
         [{ text: 'OK', onPress: () => navigation.goBack() }]
       );
@@ -105,6 +106,7 @@ export function EditProfileScreen() {
             { value: 'female', label: 'Female' },
             { value: 'non_binary', label: 'Non-binary' },
             { value: 'other', label: 'Other' },
+            { value: 'prefer_not_to_say', label: 'Prefer not to say' },
           ]}
           value={gender}
           onChange={(g) => {
@@ -131,10 +133,12 @@ export function EditProfileScreen() {
       )}
 
       <Input
-        label={`Birthdate (YYYY-MM-DD)${birthdateValid ? '' : ' — invalid format'}`}
+        label="Birthdate (YYYY-MM-DD)"
+        error={birthdateValid ? undefined : 'Enter a real birthdate on or before today.'}
         value={birthdate}
         onChangeText={setBirthdate}
-        keyboardType="numbers-and-punctuation"
+        autoCapitalize="none"
+        autoCorrect={false}
       />
       <Input
         label={`Height${heightValid ? '' : ' — enter 100–250 cm'}`}
@@ -211,8 +215,7 @@ export function EditProfileScreen() {
           </>
         )}
         <Text variant="caption" color="textFaint">
-          Saving recalculates your calorie, macro & water targets immediately and shows you
-          the new numbers.
+          Saving updates automatic targets. You can edit manual targets in Targets.
         </Text>
       </Card>
 

@@ -100,15 +100,27 @@ export async function isRouteTrackingActive(): Promise<boolean> {
   }
 }
 
+// Permission prompts can outlive their session. Invalidate stale starts immediately
+// and serialize native start/stop calls so the last request owns the service.
+let routeRevision = 0;
+let routeOperation: Promise<unknown> = Promise.resolve();
+function queueRouteOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const next = routeOperation.then(operation, operation);
+  routeOperation = next;
+  return next;
+}
+
 /**
  * Begin GPS route tracking with a persistent foreground-service notification.
  * Returns true if updates actually started.
  */
 export async function startRouteTracking(mode: 'walk' | 'run', label?: string): Promise<boolean> {
-  try {
-    const perms = await requestLocationPermissions();
-    if (!perms.foreground) return false;
-    if (await isRouteTrackingActive()) return true;
+  const revision = ++routeRevision;
+  const perms = await requestLocationPermissions();
+  if (!perms.foreground || revision !== routeRevision) return false;
+  return queueRouteOperation(async () => {
+    if (revision !== routeRevision) return false;
+    if (await isRouteTrackingActive()) return revision === routeRevision;
 
     // The receiver works as hard as the settings ask (Profile → Outdoor & GPS).
     const acc = outdoorSettings().accuracy;
@@ -127,23 +139,25 @@ export async function startRouteTracking(mode: 'walk' | 'run', label?: string): 
         killServiceOnDestroy: false,
       },
     });
+    if (revision !== routeRevision) return false;
     await startMotionRecognition();
-    return true;
-  } catch (error) {
+    return revision === routeRevision;
+  }).catch(error => {
     // GPS unavailable / permission race / Expo Go — fall back to step tracking.
     console.warn('[route] GPS startup failed:', error instanceof Error ? error.message : String(error));
     return false;
-  }
+  });
 }
 
 export async function stopRouteTracking(): Promise<void> {
-  setGpsVehicleFilter(false);
-  await stopMotionRecognition();
-  try {
-    if (await isRouteTrackingActive()) {
-      await Location.stopLocationUpdatesAsync(ROUTE_TASK);
+  ++routeRevision;
+  return queueRouteOperation(async () => {
+    setGpsVehicleFilter(false);
+    await stopMotionRecognition();
+    try {
+      if (await isRouteTrackingActive()) await Location.stopLocationUpdatesAsync(ROUTE_TASK);
+    } catch {
+      // The OS may have already stopped this task.
     }
-  } catch {
-    // ignore
-  }
+  });
 }

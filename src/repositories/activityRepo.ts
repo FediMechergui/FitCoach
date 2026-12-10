@@ -180,6 +180,19 @@ export function saveWalkSession(
   });
 }
 
+/** Save totals and retire the live row together so a failed Finish can be retried. */
+export function finishLiveWalk(data: Parameters<typeof saveWalkSession>[0]): number {
+  return atomic(() => {
+    const live = getLiveWalk();
+    if (!live?.active || live.startTime !== data.startTime || live.activity === 'session') {
+      throw new Error('This activity is no longer tracking.');
+    }
+    const id = saveWalkSession(data, live.userId);
+    endLiveWalk();
+    return id;
+  });
+}
+
 export function listWalkSessions(limit = 30, userId: number = PRIMARY_USER_ID): WalkSession[] {
   return db
     .select()

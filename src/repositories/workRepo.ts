@@ -39,7 +39,7 @@ export function logWork(
       minutes,
       breakMinutes: input.breakMinutes ?? 0,
       quality: input.quality ?? null,
-      notes: input.notes ?? null,
+      notes: input.notes ?? previous?.notes ?? null,
     };
     if (previous) db.update(workLogs).set(values).where(eq(workLogs.id, previous.id)).run();
     else db.insert(workLogs).values(values).run();

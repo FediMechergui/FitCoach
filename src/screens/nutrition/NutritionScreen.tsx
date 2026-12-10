@@ -32,9 +32,9 @@ import { DigestionCard, MealDigestionLine } from '@/components/DigestionCard';
 import { mealsFromEntries } from '@/lib/digestion';
 import { weatherAdjustedWaterGoal } from '@/repositories/weatherRepo';
 import { recentSmokeEvents } from '@/repositories/smokingRepo';
-import { addDays, todayISO } from '@/lib/date';
+import { addDays, fromISODate, todayISO } from '@/lib/date';
 import { recommendedFiberG } from '@/lib/calories';
-import { clockOf } from '@/lib/eatenAt';
+import { clockOf, parseHHMM, resolveEatenAt } from '@/lib/eatenAt';
 import { Sheet } from '@/components/ui/Sheet';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -69,8 +69,6 @@ export function NutritionScreen() {
   const undoCig = useSmokingStore((s) => s.undo);
   const loadSmoking = useSmokingStore((s) => s.load);
   const [fasting, setFasting] = React.useState<FastingState | null>(null);
-  const [microGapCount, setMicroGapCount] = React.useState(0);
-  const [microHasData, setMicroHasData] = React.useState(false);
   const sex = useUserStore((s) => s.user?.sex ?? 'male');
 
   useFocusEffect(
@@ -78,11 +76,12 @@ export function NutritionScreen() {
       refresh();
       loadSmoking();
       setFasting(currentFastingState());
-      const m = dayMicros(date);
-      setMicroHasData(m.foodEntriesWithMicros > 0 || m.supplementCount > 0);
-      setMicroGapCount(microGaps(m.totals, sex).length);
-    }, [refresh, loadSmoking, date, sex])
+    }, [refresh, loadSmoking])
   );
+
+  const micros = useMemo(() => food ? dayMicros(date) : null, [food, date]);
+  const microHasData = micros && (micros.foodEntriesWithMicros > 0 || micros.supplementCount > 0);
+  const microGapCount = microHasData ? microGaps(micros.totals, sex).length : 0;
 
   const calTarget = goal?.calorieTarget ?? 2200;
   const cal = food?.calories ?? 0;
@@ -110,18 +109,19 @@ export function NutritionScreen() {
     setEditTime(clockOf(e.createdAt));
   };
 
+  const quantity = Number(editQty.trim().replace(',', '.'));
+  const quantityError = editing?.logMode === 'precise' &&
+    (!Number.isFinite(quantity) || quantity < 0.001 || quantity > 1000)
+    ? 'Enter a serving count between 0.001 and 1,000.' : undefined;
+  const timeError = parseHHMM(editTime) == null ? 'Enter a clock time from 00:00 to 23:59.' : undefined;
+
   const saveEdit = () => {
-    if (!editing) return;
-    const qty = parseFloat(editQty.replace(',', '.'));
-    // The time stays anchored to the day being viewed.
-    const m = /^(\d{1,2}):(\d{2})$/.exec(editTime.trim());
-    const eatenAt = m
-      ? new Date(`${date}T${String(Math.min(23, parseInt(m[1], 10))).padStart(2, '0')}:${m[2]}:00`).getTime()
-      : undefined;
+    if (!editing || quantityError || timeError) return;
     editFood(editing.id, {
-      quantity: Number.isFinite(qty) && qty > 0 ? qty : undefined,
+      quantity: editing.logMode === 'precise' ? quantity : undefined,
       mealType: editSlot,
-      eatenAt: eatenAt && Number.isFinite(eatenAt) ? eatenAt : undefined,
+      eatenAt: editTime === clockOf(editing.createdAt) ? undefined
+        : resolveEatenAt({ kind: 'clock', hhmm: editTime }, date),
     });
     setEditing(null);
   };
@@ -144,7 +144,7 @@ export function NutritionScreen() {
   const isToday = date === todayISO();
   const dateLabel = isToday
     ? 'Today'
-    : new Date(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    : fromISODate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
   return (
     <Screen>
@@ -250,7 +250,7 @@ export function NutritionScreen() {
                 <Text variant="caption" color="textMuted">
                   {microHasData
                     ? microGapCount > 0
-                      ? `${microGapCount} vitamin/mineral${microGapCount === 1 ? '' : 's'} running low today`
+                      ? `${microGapCount} vitamin/mineral${microGapCount === 1 ? '' : 's'} below the daily target`
                       : 'On track across vitamins & minerals'
                     : 'Log whole foods or pills to see vitamins & minerals'}
                 </Text>
@@ -428,8 +428,8 @@ export function NutritionScreen() {
       {/* Recent drinks */}
       {beverages && beverages.entries.length > 0 && (
         <Card style={{ gap: 6 }}>
-          <Text variant="label" color="textMuted">Drinks today</Text>
-          {beverages.entries.slice(0, 8).map((b) => (
+          <Text variant="label" color="textMuted">Drinks · {dateLabel}</Text>
+          {beverages.entries.map((b) => (
             <Row key={b.id} style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <Row gap={8} style={{ alignItems: 'center' }}>
                 <Icon icon={BEVERAGE_PRESETS[b.type].icon} size={16} color={theme.colors.textMuted} />
@@ -460,6 +460,7 @@ export function NutritionScreen() {
                 value={editQty}
                 onChangeText={setEditQty}
                 keyboardType="numeric"
+                error={quantityError}
                 helper="Macros and micronutrients rescale with it."
               />
             ) : (
@@ -483,9 +484,10 @@ export function NutritionScreen() {
               onChangeText={setEditTime}
               placeholder="13:30"
               keyboardType="numbers-and-punctuation"
+              error={timeError}
               helper="The digestion clock reads this time."
             />
-            <Button title="Save changes" onPress={saveEdit} />
+            <Button title="Save changes" disabled={!!quantityError || !!timeError} onPress={saveEdit} />
             <Button title="Remove entry" variant="ghost" onPress={() => undoableRemove(editing.id)} />
           </View>
         ) : null}

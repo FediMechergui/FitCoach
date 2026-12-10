@@ -1,7 +1,6 @@
 import { AppState } from 'react-native';
 import { Accelerometer, Pedometer } from 'expo-sensors';
 import {
-  endLiveWalk,
   liveTrackingGate,
   getDailySteps,
   getLiveRoute,
@@ -119,7 +118,7 @@ const mem = {
 function activeMs(): number {
   if (!mem.startTime) return 0;
   const paused = mem.pausedTotalMs + (mem.pausedSince ? Date.now() - mem.pausedSince : 0);
-  const gate = mem.usingGps ? liveTrackingGate() : null;
+  const gate = mem.gpsRequested ? liveTrackingGate() : null;
   const union = excludedTime(mem.startTime, Date.now(), [...mem.pauseIntervals, ...(gate?.excludedIntervals ?? []),
     ...(mem.pausedSince == null ? [] : [[mem.pausedSince,Date.now()] as TimeInterval])]);
   return Math.max(0, Date.now() - mem.startTime - Math.max(union, paused, gate?.excludedMs ?? 0));
@@ -187,8 +186,8 @@ export function getLiveSnapshot(): WalkSnapshot | null {
       source: mem.source,
       startTime: mem.startTime,
       steps: total(),
-      route: mem.usingGps ? getLiveRoute() : [],
-      gpsDistanceM: mem.usingGps ? getLiveRouteDistanceM() : 0,
+      route: getLiveRoute(),
+      gpsDistanceM: getLiveRouteDistanceM(),
       activeSec: Math.round(activeMs() / 1000),
       paused: mem.paused,
       pauseReason: mem.pauseReason,
@@ -506,7 +505,9 @@ async function configureSession(mode: 'walk' | 'run'): Promise<void> {
 
   // A ride needs GPS and nothing else: no motion permission, no step counter.
   if (!mem.countSteps) {
-    livePermissions = { motion: false, notifications: await requestNotificationPermission(), gps, hardware: false };
+    const notifications = await requestNotificationPermission();
+    if (!stillMine()) return;
+    livePermissions = { motion: false, notifications, gps, hardware: false };
     mem.source = 'gps';
     patchLiveWalk({ source: 'gps' });
     void pushWalkNotification(total());
@@ -532,6 +533,7 @@ async function configureSession(mode: 'walk' | 'run'): Promise<void> {
     const observed = nativeDailySteps();
     if (observed) kvSetStrict('tracking.observedBaseline', {startTime:mem.startTime,value:observed.observedTotal - total()});
     await startMotionRecognition();
+    if (!stillMine()) return;
     if (!gps) startStepService();
   }
   perms.gps = gps;
@@ -629,6 +631,11 @@ export async function resumeWalkTracking(): Promise<void> {
   }
   const hardware = countSteps && motionGranted && ((await isPedometerAvailable()) || hasHardwareStepCounter());
   const gpsLive = await isRouteTrackingActive();
+  const stillLive = () => {
+    const live = getLiveWalk();
+    return live?.active && live.startTime === row.startTime && live.activity !== 'session';
+  };
+  if (mem.active || !stillLive()) return;
   mem.active = true;
   mem.gpsRequested = kvGet<boolean>('tracking.gpsRequested') ?? true;
   mem.mode = row.mode;
@@ -640,7 +647,7 @@ export async function resumeWalkTracking(): Promise<void> {
   mem.startTime = row.startTime;
   mem.baseSteps = row.steps;
   mem.steps = 0;
-  mem.usingGps = row.source === 'gps' || gpsLive;
+  mem.usingGps = gpsLive;
   mem.dirty = false;
   // The persisted row's `updatedAt` is when we last observed the session, so the
   // window between then and now is what was missed while the app was gone.
@@ -668,10 +675,17 @@ export async function resumeWalkTracking(): Promise<void> {
   mem.pauseIntervals = restoredClock.intervals;
   mem.pausedSince = restoredClock.since;
   mem.paused = restoredClock.since != null;
-  if (motionGranted) { startStepMonitoring(); await startMotionRecognition(); if (!gpsLive) startStepService(); }
+  if (countSteps && motionGranted) {
+    startStepMonitoring();
+    await startMotionRecognition();
+    if (!stillLive()) return;
+    if (!gpsLive) startStepService();
+  }
   // If the GPS service died, restart only when it was requested.
   if (mem.gpsRequested && !gpsLive) {
-    mem.usingGps = await startRouteTracking(row.mode, activity.label.toLowerCase());
+    const gps = await startRouteTracking(row.mode, activity.label.toLowerCase());
+    if (!stillLive()) return;
+    mem.usingGps = gps;
   }
   if (hardware && row.source === 'accelerometer') {
     mem.source = 'pedometer';
@@ -698,26 +712,9 @@ export interface WalkResult {
   route: LatLng[];
 }
 
-/** Stop tracking and return the final tally (does not persist a WalkSession). */
-export function stopWalkTracking(): WalkResult | null {
+/** Capture the final tally before the database commits the completed session. */
+export function getWalkResult(): WalkResult | null {
   const snapshot = getLiveSnapshot();
-  detachSensors();
-  void stopRouteTracking();
-  stopStepService();
-  void stopMotionRecognition();
-  endLiveWalk();
-  void dismissOngoingNotification('walk');
-  livePermissions = null;
-  mem.active = false;
-  mem.usingGps = false;
-  mem.lastObservedAt = 0;
-  mem.estimated = false;
-  mem.bootBaseline = null;
-  mem.paused = false;
-  mem.pausedSince = null;
-  mem.pausedTotalMs = 0;
-  motionWindow.reset();
-
   if (!snapshot) return null;
 
   const heightCm = useUserStore.getState().user?.heightCm ?? 175;
@@ -740,6 +737,25 @@ export function stopWalkTracking(): WalkResult | null {
   };
 }
 
+/** Release device resources once the completed session is durable. */
+export function stopWalkTracking(): void {
+  detachSensors();
+  void stopRouteTracking();
+  stopStepService();
+  void stopMotionRecognition();
+  void dismissOngoingNotification('walk');
+  livePermissions = null;
+  mem.active = false;
+  mem.usingGps = false;
+  mem.lastObservedAt = 0;
+  mem.estimated = false;
+  mem.bootBaseline = null;
+  mem.paused = false;
+  mem.pausedSince = null;
+  mem.pausedTotalMs = 0;
+  motionWindow.reset();
+}
+
 /** Startup hygiene: clear a stale notification/GPS service if none survived a crash. */
 export async function cleanupOrphanWalk(): Promise<void> {
   const live = getLiveWalk();
@@ -748,6 +764,6 @@ export async function cleanupOrphanWalk(): Promise<void> {
     await stopMotionRecognition();
     await dismissOngoingNotification('walk');
     // A GPS foreground service with no live session behind it — shut it down.
-    if (await isRouteTrackingActive()) await stopRouteTracking();
+    if (await isRouteTrackingActive() && !getLiveWalk()?.active) await stopRouteTracking();
   }
 }

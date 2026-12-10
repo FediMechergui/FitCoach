@@ -208,7 +208,6 @@ export async function applyBackup(snapshot: BackupSnapshot): Promise<void> {
     await FileSystem.writeAsStringAsync(uri,data,{encoding:FileSystem.EncodingType.Base64}); row[column]=uri;
   }
   restoreSnapshot(staged);
-  saveStatus(account.id,{lastSuccess:Date.now(),error:undefined,busy:false});
 }
 export async function deleteCloudBackup(id: string): Promise<void> { await api(`/${id}`,{method:'DELETE'}); }
 export async function registerDailyBackup(): Promise<void> {

@@ -32,10 +32,24 @@ test('account isolation, complete upload, interrupted upload and integrity rejec
   assert.equal((await call(alice,'PUT',`/${draft.id}/0`,{data:Buffer.from('bad').toString('base64')})).status,400);
   assert.equal((await call(alice,'PUT',`/${draft.id}/0`,{data:bytes.toString('base64')})).status,200);
   assert.equal((await call(alice,'POST',`/${draft.id}`)).status,200);
+  assert.equal((await call(alice,'POST',`/${draft.id}`)).status,200);
   assert.equal((await call(alice,'GET')).body.length,1);
   assert.equal((await call(bob,'GET')).body.length,0);
   assert.equal((await call(bob,'GET',`/${draft.id}/0`)).status,404);
   assert.equal((await call(alice,'GET',`/${draft.id}/0`)).body.data,bytes.toString('base64'));
+});
+test('expired draft cleanup preserves a previously committed manifest and chunks', async () => {
+  const { call, values, bytes, manifest } = harness();
+  const draft = (await call(alice, 'POST', '', manifest)).body;
+  await call(alice, 'PUT', `/${draft.id}/0`, { data: bytes.toString('base64') });
+  await call(alice, 'POST', `/${draft.id}`);
+  const draftKey = `users/${alice}/drafts/${draft.id}`;
+  // The finalizer committed the manifest, but the function stopped before deleting its draft.
+  values.set(draftKey, { ...draft, createdAt: Date.now() - 7200_000 });
+  assert.equal((await call(alice, 'POST', '', manifest)).status, 201);
+  assert.equal(values.has(draftKey), false);
+  assert.equal((await call(alice, 'GET')).body[0].id, draft.id);
+  assert.equal((await call(alice, 'GET', `/${draft.id}/0`)).body.data, bytes.toString('base64'));
 });
 test('bounded manifests and retention keep three completed versions', async () => {
   const {call,bytes,manifest} = harness();

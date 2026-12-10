@@ -1,5 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
-import { db, sqlite } from '@/db/client';
+import { atomic } from '@/db/atomic';
+import { db } from '@/db/client';
 import { calendarDate, finiteNumber } from '@/lib/validation';
 import {
   nutritionGoals,
@@ -99,23 +100,23 @@ export function addWeighIn(
     const value = extra[field];
     if (value != null) finiteNumber(value, field, 0, field.endsWith('Pct') ? 100 : field === 'bmrKcal' ? 10000 : 1000);
   }
-  sqlite.withTransactionSync(() => {
-  // One weigh-in per day. Carry forward any measurement the user didn't re-enter
-  // today, so a quick weight-only log never wipes last entry's tape numbers.
-  const previous = db
-    .select()
-    .from(weighIns)
-    .where(and(eq(weighIns.userId, userId), eq(weighIns.date, date)))
-    .get();
+  atomic(() => {
+    // One weigh-in per day. Carry forward any measurement the user didn't re-enter
+    // today, so a quick weight-only log never wipes last entry's tape numbers.
+    const previous = db
+      .select()
+      .from(weighIns)
+      .where(and(eq(weighIns.userId, userId), eq(weighIns.date, date)))
+      .get();
 
-  const values: Record<string, unknown> = { userId, date, weightKg };
-  for (const f of WEIGH_IN_FIELDS) {
-    const given = extra[f];
-    values[f] = given ?? (previous ? (previous as Record<string, unknown>)[f] ?? null : null);
-  }
+    const values: Record<string, unknown> = { userId, date, weightKg };
+    for (const f of WEIGH_IN_FIELDS) {
+      const given = extra[f];
+      values[f] = given ?? (previous ? (previous as Record<string, unknown>)[f] ?? null : null);
+    }
 
-  if (previous) db.update(weighIns).set(values).where(eq(weighIns.id, previous.id)).run();
-  else db.insert(weighIns).values(values as never).run();
+    if (previous) db.update(weighIns).set(values).where(eq(weighIns.id, previous.id)).run();
+    else db.insert(weighIns).values(values as never).run();
   });
 }
 

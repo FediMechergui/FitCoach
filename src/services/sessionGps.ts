@@ -62,7 +62,9 @@ export async function startSessionGps(sessionId: number): Promise<boolean> {
   // on-foot activities, and it's ignored entirely for wheeled ones.
   startLiveWalk({ mode: 'walk', source: 'gps', activity: 'session' });
   setSessionGpsMarker({ sessionId, startedAt: Date.now() });
+  const traceStart = getLiveWalk()?.startTime;
   const started = await startRouteTracking('walk', 'session');
+  if (!isSessionGpsOn(sessionId) || getLiveWalk()?.startTime !== traceStart) return false;
   if (!started) {
     endLiveWalk();
     setSessionGpsMarker(null);
@@ -89,10 +91,11 @@ export async function isSessionGpsActive(): Promise<boolean> {
 export async function stopSessionGps(): Promise<SessionGpsResult> {
   const distanceM = Math.round(sessionGpsDistanceM());
   const route = sessionGpsRoute();
-  await stopRouteTracking();
+  const stopped = stopRouteTracking();
   endLiveWalk();
   setSessionGpsMarker(null);
   saveLapState(null);
+  await stopped;
   return { distanceM, route };
 }
 

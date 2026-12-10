@@ -1008,13 +1008,14 @@ function ExerciseLogCard({
             size="sm"
             variant="secondary"
             onPress={() => {
-              const last = [...lv.sets].reverse().find((s) => s.completed);
-              const rx = last
-                ? rxFor({ reps: last.reps, weightKg: last.weightKg, rpe: last.rpe, toFailure: !!last.toFailure, durationS: last.durationS })
-                : null;
-              store.repeatLastSet(lv.log.id, lv.log.exerciseId);
-              if (rx) { setLastRx(rx); store.startRest(rx.restSec, rx, lv.log.id); }
-              else store.startRest(store.restDurationS, undefined, lv.log.id);
+              const last = store.repeatLastSet(lv.log.id, lv.log.exerciseId);
+              if (!last) {
+                toast({message: 'Log a set on this equipment before using Repeat Last.'});
+                return;
+              }
+              const rx = rxFor({ ...last, toFailure: !!last.toFailure });
+              setLastRx(rx);
+              store.startRest(rx.restSec, rx, lv.log.id);
             }}
             style={{ flex: 1 }}
             fullWidth={false}

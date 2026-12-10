@@ -89,7 +89,9 @@ export function Button({
   const core = (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled, busy: !!loading }}
+      accessibilityLabel={title}
+      accessibilityHint={disabled ? hint : undefined}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       onPress={onPress}
       disabled={disabled || loading}
       onPressIn={() => press(0.97).start()}

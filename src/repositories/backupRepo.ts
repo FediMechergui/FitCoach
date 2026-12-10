@@ -15,13 +15,18 @@ export const BACKUP_TABLES = [
 ] as const;
 type Row = Record<string, string | number | null>;
 export interface BackupSnapshot { format: 1; schema: number; createdAt: number; tables: Record<string, Row[]>;
-  preferences: Row[]; media: Record<string, string> }
+  preferences: Row[]; stepSources?: Row[]; media: Record<string, string> }
 // Explicit known preference namespaces. No token, key, tracking checkpoint or backup settings.
 const safePreference = (key: string) => /^(theme\.preference|outdoor\.settings|openrouter\.model|alcohol\.freeDays\.\d+|diet\.exclusions|home\.sections)$/.test(key);
+const stepSourceKey = /^steps\.totals\.1\.\d{4}-\d{2}-\d{2}$/;
 export function captureSnapshot(): BackupSnapshot {
-  return atomic(() => ({ format: 1, schema: SCHEMA_VERSION, createdAt: Date.now(),
-    tables: Object.fromEntries(BACKUP_TABLES.map(table => [table, sqlite.getAllSync<Row>(`SELECT * FROM "${table}"`)])),
-    preferences: sqlite.getAllSync<Row>('SELECT * FROM app_kv').filter(row => safePreference(String(row.key))), media: {} }));
+  return atomic(() => {
+    const settings = sqlite.getAllSync<Row>('SELECT * FROM app_kv');
+    return { format: 1, schema: SCHEMA_VERSION, createdAt: Date.now(),
+      tables: Object.fromEntries(BACKUP_TABLES.map(table => [table, sqlite.getAllSync<Row>(`SELECT * FROM "${table}"`)])),
+      preferences: settings.filter(row => safePreference(String(row.key))),
+      stepSources: settings.filter(row => stepSourceKey.test(String(row.key))), media: {} };
+  });
 }
 export function validateSnapshot(value: unknown): BackupSnapshot {
   const s = value as BackupSnapshot;
@@ -58,6 +63,14 @@ export function validateSnapshot(value: unknown): BackupSnapshot {
     for (const row of s.tables[table]) if (row[column] != null && !ids.has(row[column])) throw new Error(`Broken backup relationship: ${table}.${column}`);
   }
   for (const row of s.preferences) if (!safePreference(String(row.key)) || typeof row.value !== 'string' || typeof row.updated_at !== 'number') throw new Error('Backup contains an unsafe preference.');
+  if (s.stepSources !== undefined) {
+    if (!Array.isArray(s.stepSources) || s.stepSources.length > s.tables.daily_step_logs.length) throw new Error('Invalid daily step sources.');
+    for (const row of s.stepSources) {
+      if (!row || !stepSourceKey.test(String(row.key)) || typeof row.value !== 'string' || !Number.isFinite(row.updated_at)) throw new Error('Invalid daily step source.');
+      const state = JSON.parse(row.value);
+      if (![state?.manual, state?.sensor].every(v => Array.isArray(v) && v.length === 3 && v.every(n => Number.isFinite(n) && n >= 0))) throw new Error('Invalid daily step totals.');
+    }
+  }
   return s;
 }
 /** Caller stages media first and keeps a safety snapshot before applying. All records commit together. */
@@ -75,7 +88,7 @@ export function restoreSnapshot(value: unknown): void {
     for (const row of sqlite.getAllSync<{key: string}>('SELECT key FROM app_kv')) {
       if (safePreference(row.key) || /^(tracking\.|outdoor\.(laps|session)|steps\.totals\.)/.test(row.key)) sqlite.runSync('DELETE FROM app_kv WHERE key = ?', row.key);
     }
-    for (const row of s.preferences) sqlite.runSync('INSERT OR REPLACE INTO app_kv(key,value,updated_at) VALUES(?,?,?)', row.key, row.value, row.updated_at);
+    for (const row of [...s.preferences, ...(s.stepSources ?? [])]) sqlite.runSync('INSERT OR REPLACE INTO app_kv(key,value,updated_at) VALUES(?,?,?)', row.key, row.value, row.updated_at);
     sqlite.execSync('DELETE FROM live_walks');
     sqlite.execSync('DELETE FROM coach_tips; DELETE FROM weather_readings');
     sqlite.execSync('UPDATE sessions SET archived_at = start_time WHERE end_time IS NULL');

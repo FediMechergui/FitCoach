@@ -18,13 +18,13 @@ import {
   type FinalizeResult,
   type SessionDetail,
   type SetDraft,
+  type StartSessionOptions,
   type SetRow,
   restoreSetEntry,
   toggleWarmupDone,
   replaceExerciseLog,
   setExerciseRest,
 } from '@/repositories/sessionRepo';
-import { exercisesBySlugs } from '@/repositories/exerciseRepo';
 import { metaFor } from '@/constants/sessionTypes';
 import {
   dismissOngoingNotification,
@@ -32,9 +32,7 @@ import {
 } from '@/services/sessionNotifications';
 import { useUserStore } from './userStore';
 import type { RestPrescription } from '@/lib/restPrescription';
-import type { RoutinePrescription } from '@/repositories/routinesRepo';
 import { changeTiming, flagRecoveredTiming, openTiming, settleRest } from '@/repositories/timingRepo';
-import { setCircuitGroup } from '@/repositories/gymRepo';
 
 interface SessionState {
   activeId: number | null;
@@ -49,25 +47,11 @@ interface SessionState {
   restRx: RestPrescription | null;
 
   resume: () => void;
-  begin: (
-    type: SessionType,
-    opts?: {
-      label?: string;
-      moodBefore?: number;
-      style?: string;
-      splitKey?: string;
-      splitDay?: string;
-      /** exercise slugs to pre-populate (from a training split) */
-      prefillSlugs?: string[];
-      /** exercise ids to pre-populate (from a saved custom routine) */
-      prefillExerciseIds?: number[];
-      prescription?: RoutinePrescription[];
-    }
-  ) => void;
+  begin: (type: SessionType, opts?: StartSessionOptions) => void;
   refresh: () => void;
   addExercise: (exerciseId: number) => number | null;
   logSet: (logId: number, draft: SetDraft) => void;
-  repeatLastSet: (logId: number, exerciseId: number) => void;
+  repeatLastSet: (logId: number, exerciseId: number) => SetRow | undefined;
   editSet: (setId: number, patch: SetDraft) => void;
   removeSet: (setId: number) => void;
   /** the Undo half of removeSet — re-inserts the captured row verbatim */
@@ -96,7 +80,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   resume: () => {
     const active: Session | undefined = activeSession();
     if (active) {
-      flagRecoveredTiming(active.id);
+      if (get().activeId === active.id) settleRest(active.id);
+      else flagRecoveredTiming(active.id);
       const timer = openTiming(active.id);
       set({
         restEndsAt: timer?.phase === 'rest' ? timer.target_end : null,
@@ -117,27 +102,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   begin: (type, opts) => {
-    if (activeSession()) { get().resume(); toast({ message: 'Resumed your current workout. Finish or cancel it before starting another.' }); return; }
+    if (activeSession()) {
+      if (opts?.calendarEntryId != null) throw new Error('Finish the current workout before starting this plan.');
+      get().resume();
+      toast({ message: 'Resumed your current workout. Finish or cancel it before starting another.' });
+      return;
+    }
     const id = startSession(type, opts);
-    // Pre-populate the session with the split day's / routine's exercises, in order.
-    if (opts?.prefillSlugs?.length) {
-      for (const ex of exercisesBySlugs(opts.prefillSlugs)) {
-        addExerciseToSession(id, ex.id);
-      }
-    }
-    if (opts?.prefillExerciseIds?.length) {
-      for (const exId of opts.prefillExerciseIds) {
-        addExerciseToSession(id, exId);
-      }
-    }
-    if (opts?.prescription?.length) {
-      for (const entry of opts.prescription) {
-        const logId = addExerciseToSession(id, entry.exerciseId);
-        setExerciseRest(logId, entry.restSeconds);
-        setCircuitGroup(logId, entry.circuitGroup ?? null);
-        for (const draft of entry.sets) addSet(logId, { ...draft, completed: false });
-      }
-    }
     set({
       activeId: id,
       sessionType: type,
@@ -176,6 +147,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   repeatLastSet: (logId, exerciseId) => {
     const equipmentId = get().detail?.logs.find(l => l.log.id === logId)?.log.equipmentId ?? null;
     const last = lastSetForExercise(exerciseId, undefined, equipmentId);
+    if (!last) return undefined;
     addSet(logId, {
       reps: last?.reps ?? null,
       weightKg: last?.weightKg ?? null,
@@ -183,6 +155,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       toFailure: !!last?.toFailure,
     });
     get().refresh();
+    return last;
   },
 
   editSet: (setId, patch) => {

@@ -1,4 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, isNotNull, lt, lte } from 'drizzle-orm';
+import { exercisesBySlugs } from './exerciseRepo';
+import { setCircuitGroup } from './gymRepo';
+import type { RoutinePrescription } from './routinesRepo';
 import { atomic } from '@/db/atomic';
 import { profileFor } from '@/lib/loadProfile';
 import { finiteNumber } from '@/lib/validation';
@@ -62,34 +65,55 @@ export interface SessionDetail {
 }
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
+export interface StartSessionOptions {
+  label?: string;
+  moodBefore?: number;
+  style?: string;
+  splitKey?: string;
+  splitDay?: string;
+  prefillSlugs?: string[];
+  prefillExerciseIds?: number[];
+  prescription?: RoutinePrescription[];
+  calendarEntryId?: number;
+}
+
 export function startSession(
   sessionType: SessionType,
-  opts: {
-    label?: string;
-    moodBefore?: number;
-    style?: string;
-    splitKey?: string;
-    splitDay?: string;
-  } = {},
+  opts: StartSessionOptions = {},
   userId: number = PRIMARY_USER_ID
 ): number {
   return atomic(() => {
-  const existing = activeSession(userId);
-  if (existing) return existing.id;
-  const payload: NewSession = {
-    userId,
-    sessionType,
-    label: opts.label ?? null,
-    style: opts.style ?? null,
-    splitKey: opts.splitKey ?? null,
-    splitDay: opts.splitDay ?? null,
-    moodBefore: opts.moodBefore ?? null,
-    startTime: Date.now(),
-  };
-  const res = db.insert(sessions).values(payload).run();
-  const id = Number(res.lastInsertRowId);
-  changeTiming(id, 'transition', null, null, payload.startTime);
-  return id;
+    const existing = activeSession(userId);
+    if (existing) {
+      if (opts.calendarEntryId != null) throw new Error('Finish the current workout before starting this plan.');
+      return existing.id;
+    }
+    const payload: NewSession = {
+      userId,
+      sessionType,
+      label: opts.label ?? null,
+      style: opts.style ?? null,
+      splitKey: opts.splitKey ?? null,
+      splitDay: opts.splitDay ?? null,
+      moodBefore: opts.moodBefore ?? null,
+      startTime: Date.now(),
+    };
+    const res = db.insert(sessions).values(payload).run();
+    const id = Number(res.lastInsertRowId);
+    changeTiming(id, 'transition', null, null, payload.startTime);
+    for (const ex of exercisesBySlugs(opts.prefillSlugs ?? [])) addExerciseToSession(id, ex.id);
+    for (const exId of opts.prefillExerciseIds ?? []) addExerciseToSession(id, exId);
+    for (const entry of opts.prescription ?? []) {
+      const logId = addExerciseToSession(id, entry.exerciseId);
+      setExerciseRest(logId, entry.restSeconds);
+      setCircuitGroup(logId, entry.circuitGroup ?? null);
+      for (const draft of entry.sets) addSet(logId, { ...draft, completed: false });
+    }
+    if (opts.calendarEntryId != null) {
+      const link = sqlite.runSync('UPDATE training_calendar SET session_id=? WHERE id=? AND session_id IS NULL', id, opts.calendarEntryId);
+      if (!link.changes) throw new Error('This calendar entry has already started or was removed.');
+    }
+    return id;
   });
 }
 

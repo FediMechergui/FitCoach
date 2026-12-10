@@ -14,7 +14,7 @@ import { Row, SectionHeader, Divider, Badge } from '@/components/ui/misc';
 import { PageHero } from '@/components/ui/PageHero';
 import { useSupplementsStore } from '@/stores/supplementsStore';
 import { supplementStreak, unitsTakenToday } from '@/repositories/supplementsRepo';
-import { addDays, todayISO } from '@/lib/date';
+import { addDays, fromISODate, todayISO } from '@/lib/date';
 import type { SupplementStack } from '@/db/schema';
 import {
   EVIDENCE_COLOR,
@@ -32,7 +32,7 @@ export function SupplementsScreen() {
   const isToday = date === todayISO();
   const dayLabel = isToday
     ? 'today'
-    : new Date(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    : fromISODate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const [expanded, setExpanded] = useState<string | null>(null);
 
   useFocusEffect(

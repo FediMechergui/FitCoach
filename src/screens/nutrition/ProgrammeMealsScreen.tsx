@@ -10,7 +10,8 @@ import { Row, SectionHeader, Divider } from '@/components/ui/misc';
 import { PageHero } from '@/components/ui/PageHero';
 import { SPECIAL_PROGRAMS, SPECIAL_CATEGORY_META, SPECIAL_CATEGORY_ORDER } from '@/data/specialPrograms';
 import { dietNutrition, mealToDiaryInputs, type MealNutrition } from '@/lib/specialDiet';
-import { addPreciseFood } from '@/repositories/nutritionRepo';
+import { useNutritionStore } from '@/stores/nutritionStore';
+import { addPreciseFoods } from '@/repositories/nutritionRepo';
 
 
 /**
@@ -20,11 +21,12 @@ import { addPreciseFood } from '@/repositories/nutritionRepo';
  */
 export function ProgrammeMealsScreen() {
   const theme = useTheme();
+  const date = useNutritionStore(s => s.date);
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   const logMeal = (label: string, meal: MealNutrition) => {
-    mealToDiaryInputs(meal).forEach((f) => addPreciseFood(f));
-    Alert.alert('Logged', `${label} — ${meal.label} (${meal.calories} kcal) added to today's ${meal.mealType}.`);
+    addPreciseFoods(mealToDiaryInputs(meal), date);
+    Alert.alert('Logged', `${label} — ${meal.label} (${meal.calories} kcal) added to ${meal.mealType} on ${date}.`);
   };
 
   return (
@@ -92,8 +94,8 @@ export function ProgrammeMealsScreen() {
                       color={p.accent}
                       onPress={() => {
                         const meals = diet.meals.filter((m) => !m.hydrationOnly);
-                        meals.flatMap((m) => mealToDiaryInputs(m)).forEach((f) => addPreciseFood(f));
-                        Alert.alert('Logged', `${p.name} — ${diet.calories} kcal across ${meals.length} meals added to today's diary.`);
+                        addPreciseFoods(meals.flatMap((m) => mealToDiaryInputs(m)), date);
+                        Alert.alert('Logged', `${p.name} — ${diet.calories} kcal across ${meals.length} meals added to the diary for ${date}.`);
                       }}
                     />
                   </View>

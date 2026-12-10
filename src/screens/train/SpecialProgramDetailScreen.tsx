@@ -25,7 +25,8 @@ import {
 import { exercisesBySlugs } from '@/repositories/exerciseRepo';
 import { useSessionStore } from '@/stores/sessionStore';
 import { dietNutrition, mealToDiaryInputs, type MealNutrition } from '@/lib/specialDiet';
-import { addPreciseFood } from '@/repositories/nutritionRepo';
+import { todayISO } from '@/lib/date';
+import { addPreciseFoods } from '@/repositories/nutritionRepo';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type DetailRoute = RouteProp<RootStackParamList, 'SpecialProgramDetail'>;
@@ -74,13 +75,13 @@ export function SpecialProgramDetailScreen() {
 
   const logMeal = (meal: MealNutrition) => {
     const inputs = mealToDiaryInputs(meal);
-    inputs.forEach((f) => addPreciseFood(f));
+    addPreciseFoods(inputs, todayISO());
     toast({ message: `Logged ${meal.label} — ${meal.calories} kcal to today's ${meal.mealType}` });
   };
 
   const logDay = () => {
     const loggable = diet.meals.filter((m) => !m.hydrationOnly);
-    loggable.flatMap((m) => mealToDiaryInputs(m)).forEach((f) => addPreciseFood(f));
+    addPreciseFoods(loggable.flatMap((m) => mealToDiaryInputs(m)), todayISO());
     toast({ message: `Logged ${program.diet.name} — ${diet.calories} kcal across ${loggable.length} meals` });
   };
 

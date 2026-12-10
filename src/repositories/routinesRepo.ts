@@ -33,7 +33,12 @@ function hydrate(r: CustomRoutine): RoutineView {
     .filter((e): e is ExerciseView => !!e);
   let prescription: RoutinePrescription[] = [];
   try { prescription = JSON.parse(r.prescription ?? '[]'); } catch { /* old routine has no set template */ }
-  return { ...r, exerciseIds: ids, exercises, prescription: ids.map(id => prescription.find(p => p.exerciseId === id) ?? {exerciseId:id,restSeconds:90,sets:[]}),
+  const remaining = [...prescription];
+  const ordered = ids.map(exerciseId => {
+    const index = remaining.findIndex(entry => entry.exerciseId === exerciseId);
+    return index < 0 ? { exerciseId, restSeconds: 90, sets: [] } : remaining.splice(index, 1)[0];
+  });
+  return { ...r, exerciseIds: ids, exercises, prescription: ordered,
     sessionType: r.sessionType ?? exercises[0]?.sessionType ?? 'strength' };
 }
 

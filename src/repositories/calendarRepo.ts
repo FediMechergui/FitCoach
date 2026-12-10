@@ -15,7 +15,6 @@ export function savePlannedSession(date:string,title:string,routineId:number|nul
   else sqlite.runSync('INSERT INTO training_calendar(date,title,routine_id) VALUES(?,?,?)',date,title.trim().slice(0,120),routineId);
 }
 export function skipPlanned(id:number) { sqlite.runSync("UPDATE training_calendar SET status=CASE WHEN status='skipped' THEN 'planned' ELSE 'skipped' END WHERE id=? AND session_id IS NULL",id); }
-export function linkPlanned(id:number,sessionId:number) { sqlite.runSync('UPDATE training_calendar SET session_id=? WHERE id=?',sessionId,id); }
 export function deletePlanned(id:number) { sqlite.runSync('DELETE FROM training_calendar WHERE id=?',id); }
 export interface ReviewWorkout { id:number; date:string; label:string; sets:number; volume:number; duration:number }
 export function weeklyReview(offset=0) {

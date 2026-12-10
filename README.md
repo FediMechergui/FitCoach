@@ -7,7 +7,7 @@
 
 ## Download the app
 
-[Download the latest APK from GitHub Releases](https://github.com/FediMechergui/FitCoach/releases/latest).
+[Download the FitCoach 4.1.0 Android APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.0/FitCoach-4.1.0-vc6.apk). Compatible updates arrive through the app. [App scope](docs/APP-SCOPE.md)
 
 Version 4.1.0 uses runtime **4.1.0**, Android versionCode **6**, package
 `com.fitcoach.app` and the existing signing key. Install over the previous app to

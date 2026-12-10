@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Alert, View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Text } from '@/components/ui/Text';
@@ -14,7 +14,6 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Row } from '@/components/ui/misc';
 import { useUserStore, type OnboardingData } from '@/stores/userStore';
 import { ACTIVITY_LABELS, GOAL_BLURBS, GOAL_LABELS, GOAL_ORDER, GOAL_NOTES, computeTargets } from '@/lib/calories';
-import { estimateBodyType, BODY_TYPE_BLURB, BODY_TYPE_LABELS } from '@/lib/bodyType';
 import { EXPERIENCE_LEVELS, LEVEL_LABELS, LEVEL_BLURBS, type ExperienceLevel } from '@/lib/level';
 import { ageFromBirthdate } from '@/lib/date';
 
@@ -64,28 +63,20 @@ export function OnboardingScreen() {
 
   /** A real calendar date, or null — 31/02 does not become a birthday. */
   const birthdate = useMemo(() => {
-    const d = parseInt(birthDay, 10);
-    const m = parseInt(birthMonth, 10);
-    const y = parseInt(birthYear, 10);
+    if (!/^\d{1,2}$/.test(birthDay) || !/^\d{1,2}$/.test(birthMonth) || !/^\d{4}$/.test(birthYear)) return null;
+    const d = Number(birthDay);
+    const m = Number(birthMonth);
+    const y = Number(birthYear);
     if (!d || !m || !y || y < 1900 || y > new Date().getFullYear()) return null;
     const date = new Date(y, m - 1, d);
-    if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return null;
+    if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d || date.getTime() > Date.now()) return null;
     return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }, [birthDay, birthMonth, birthYear]);
 
-  const bodyType = useMemo(
-    () =>
-      heightCm && weightKg
-        ? estimateBodyType({
-            heightCm,
-            weightKg,
-            waistCm: waist ? Number(waist) * (units === 'imperial' ? 2.54 : 1) : null,
-            hipCm: hip ? Number(hip) * (units === 'imperial' ? 2.54 : 1) : null,
-            sex,
-          })
-        : null,
-    [heightCm, weightKg, waist, hip, sex, units]
-  );
+  const lengthFactor = units === 'imperial' ? 2.54 : 1;
+  const waistCm = waist.trim() ? Number(waist) * lengthFactor : null;
+  const hipCm = hip.trim() ? Number(hip) * lengthFactor : null;
+  const validTape = (cm: number | null) => cm == null || (Number.isFinite(cm) && cm > 0 && cm <= 1000);
 
   const preview = useMemo(() => {
     if (!heightCm || !weightKg || !birthdate) return null;
@@ -102,8 +93,13 @@ export function OnboardingScreen() {
 
   /** What still stands between here and Continue — said out loud. */
   const missing = (): string[] => {
-    if (step !== 1) return [];
     const gaps: string[] = [];
+    if (step === 5) {
+      if (!validTape(waistCm)) gaps.push('a valid waist measurement or an empty field');
+      if (!validTape(hipCm)) gaps.push('a valid hip measurement or an empty field');
+      return gaps;
+    }
+    if (step !== 1) return gaps;
     if (!name.trim()) gaps.push('your name');
     if (!birthdate) gaps.push('a real birthdate');
     if (!Number.isFinite(heightCm) || heightCm < 100 || heightCm > 250) gaps.push('your height');
@@ -121,21 +117,25 @@ export function OnboardingScreen() {
   };
 
   const finish = () => {
-    complete({
-      name: name.trim() || 'Athlete',
-      gender,
-      sex,
-      birthdate: birthdate ?? '1995-01-01',
-      heightCm,
-      weightKg,
-      waistCm: waist ? Number(waist) * (units === 'imperial' ? 2.54 : 1) : null,
-      hipCm: hip ? Number(hip) * (units === 'imperial' ? 2.54 : 1) : null,
-      activityLevel: activity,
-      goal,
-      rate,
-      experienceLevel: level,
-      unitPreference: units,
-    });
+    try {
+      complete({
+        name: name.trim() || 'Athlete',
+        gender,
+        sex,
+        birthdate: birthdate ?? '1995-01-01',
+        heightCm,
+        weightKg,
+        waistCm,
+        hipCm,
+        activityLevel: activity,
+        goal,
+        rate,
+        experienceLevel: level,
+        unitPreference: units,
+      });
+    } catch (error) {
+      Alert.alert('Could not save profile', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   return (
@@ -225,7 +225,7 @@ export function OnboardingScreen() {
                       suffix="year"
                       keyboardType="numeric"
                       maxLength={4}
-                      error={birthdate == null && birthYear.length === 4 ? 'That date does not exist' : undefined}
+                      error={birthdate == null && birthYear.length === 4 ? 'That date does not exist or is in the future' : undefined}
                     />
                   </View>
                 </Row>

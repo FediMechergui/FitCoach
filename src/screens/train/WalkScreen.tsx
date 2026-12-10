@@ -14,7 +14,6 @@ import { StatTile } from '@/components/ui/StatTile';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { Row, Badge } from '@/components/ui/misc';
 import { PageHero } from '@/components/ui/PageHero';
-import { RouteMap } from '@/components/RouteMap';
 import { RouteSummaryCard } from '@/components/RouteSummaryCard';
 import type { RootStackParamList } from '@/navigation/types';
 import { useWalkStore, type WalkStopResult } from '@/stores/walkStore';
@@ -25,7 +24,6 @@ import { useLiveWalk } from '@/hooks/usePedometer';
 import { WeatherCard } from '@/components/WeatherCard';
 import { latestReading } from '@/repositories/weatherRepo';
 import { weatherAdvice, HEAT_BAND_COLOR, HEAT_BAND_LABEL } from '@/lib/weather';
-import type { LatLng } from '@/lib/geo';
 import { formatDuration, formatDistance, formatPace } from '@/lib/format';
 import { PostSessionCard } from '@/components/PostSessionCard';
 import { activityFor, outdoorCalories, requiresGps } from '@/lib/outdoorActivities';
@@ -46,8 +44,8 @@ export function WalkScreen() {
   // The activity decides the label, what it is recorded as, the MET floor and
   // whether a carried load is asked for; the gait decides how steps become
   // distance. A plain `mode` still works, so every old link keeps its meaning.
-  const activity = activityFor(route.params?.activity ?? route.params?.mode ?? 'walk');
-  const initialMode = activity.gait === 'run' ? 'run' : 'walk';
+  const requestedActivity = activityFor(route.params?.activity ?? route.params?.mode ?? 'walk');
+  const initialMode = requestedActivity.gait === 'run' ? 'run' : 'walk';
   const [packKg, setPackKg] = useState('');
   const [useGps, setUseGps] = useState(true);
   const [showMap, setShowMap] = useState(false);
@@ -57,7 +55,8 @@ export function WalkScreen() {
   const weightKg = useUserStore((s) => s.currentWeightKg) ?? 75;
 
   const [hardwareAvailable, setHardwareAvailable] = useState<boolean | null>(null);
-  const [summary, setSummary] = useState<(WalkStopResult & { route: LatLng[]; endedAt: number }) | null>(null);
+  const [summary, setSummary] = useState<(WalkStopResult & { endedAt: number }) | null>(null);
+  const activity = walk.active ? activityFor(walk.activity) : summary ? activityFor(summary.activity) : requestedActivity;
 
   useEffect(() => {
     Pedometer.isAvailableAsync().then(setHardwareAvailable).catch(() => setHardwareAvailable(false));
@@ -84,9 +83,8 @@ export function WalkScreen() {
    * the number that is kept. While a session runs it reads the activity and
    * pack it was started with, not whatever this screen was opened for.
    */
-  const liveActivity = walk.active ? activityFor(walk.activity) : activity;
   const calories = outdoorCalories({
-    activity: liveActivity,
+    activity,
     weightKg,
     distanceM,
     durationSec: walk.elapsedS,
@@ -117,18 +115,23 @@ export function WalkScreen() {
   React.useEffect(() => {
     if (!walk.active || warnedNoGps.current) return;
     const p = walk.permissions;
-    if (p && !p.gps && useGps) {
+    if (p && !p.gps && (useGps || gpsOnly)) {
       warnedNoGps.current = true;
       Alert.alert(
-        'GPS unavailable — tracking steps only',
-        'The GPS service could not start. Check that device location is on and FitCoach has Location permission, then finish this session and start again. No route is being recorded for this session.'
+        gpsOnly ? 'GPS unavailable for this ride' : 'GPS unavailable — tracking steps only',
+        gpsOnly
+          ? 'Ride distance needs GPS. Turn on device location, allow FitCoach to use it, then finish and start a new ride.'
+          : 'To record a route, turn on device location, allow FitCoach to use it, then finish and start a new activity.'
       );
     }
-  }, [walk.active, walk.permissions, useGps]);
+  }, [walk.active, walk.permissions, useGps, gpsOnly]);
   const stop = () => {
-    const routeAtStop = walk.route;
-    const result = walk.stop();
-    if (result) setSummary({ ...result, route: routeAtStop, endedAt: Date.now() });
+    try {
+      const result = walk.stop();
+      if (result) setSummary({ ...result, endedAt: Date.now() });
+    } catch (error) {
+      Alert.alert('Could not save activity', error instanceof Error ? error.message : 'Try finishing the activity again.');
+    }
   };
 
   const perms = walk.permissions;
@@ -186,7 +189,7 @@ export function WalkScreen() {
         title={activity.label}
         right={
           <Badge
-            label={walk.active ? SOURCE_LABEL[walk.source] : hardwareAvailable === false ? 'Accelerometer' : 'Pedometer'}
+            label={gpsOnly ? 'GPS' : walk.active ? SOURCE_LABEL[walk.source] : hardwareAvailable === false ? 'Accelerometer' : 'Pedometer'}
             color={hardwareAvailable === false ? theme.colors.warning : theme.colors.accent}
           />
         }
@@ -202,10 +205,10 @@ export function WalkScreen() {
           >
             <View style={{ alignItems: 'center' }}>
               <Text variant="display" style={{ fontVariant: ['tabular-nums'] }}>
-                {liveActivity.gait === 'none' ? (distanceM / 1000).toFixed(2) : walk.steps.toLocaleString()}
+                {activity.gait === 'none' ? (distanceM / 1000).toFixed(2) : walk.steps.toLocaleString()}
               </Text>
               <Text variant="caption" color="textMuted">
-                {liveActivity.gait === 'none' ? 'km' : 'steps'}
+                {activity.gait === 'none' ? 'km' : 'steps'}
               </Text>
             </View>
           </ProgressRing>
@@ -255,9 +258,9 @@ export function WalkScreen() {
 
       {/* Tracking status — the two channels that make background tracking work */}
       {walk.active && (
-        <Card accent={hwActive && gpsActive ? theme.colors.success : theme.colors.warning}>
+        <Card accent={(gpsOnly || hwActive) && gpsActive ? theme.colors.success : theme.colors.warning}>
           <View style={{ gap: 8 }}>
-            <SourceRow
+            {!gpsOnly && <SourceRow
               ok={hwActive}
               label="Hardware step counter"
               detail={
@@ -267,7 +270,7 @@ export function WalkScreen() {
                     ? 'Not active — using the accelerometer, which only counts while the app is open. Enable “Physical activity” for FitCoach in Android settings.'
                     : 'Connecting…'
               }
-            />
+            />}
             <SourceRow
               ok={gpsActive}
               label="GPS route tracking"
@@ -292,13 +295,13 @@ export function WalkScreen() {
         </Text>
       )}
 
-      {!walk.active && perms && !perms.motion && (
+      {!gpsOnly && !walk.active && perms && !perms.motion && (
         <Text variant="caption" color="warning" center>
           Motion permission was denied. Enable “Physical activity” for FitCoach in Android settings to count steps.
         </Text>
       )}
 
-      {hardwareAvailable === false && !walk.active && (
+      {!gpsOnly && hardwareAvailable === false && !walk.active && (
         <Text variant="caption" color="textFaint" center>
           No hardware step counter detected — FitCoach will use GPS distance and the accelerometer.
         </Text>

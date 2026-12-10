@@ -26,7 +26,7 @@ import {
   type MicroDef,
   type MicroGroup,
 } from '@/lib/micros';
-import { addDays, todayISO } from '@/lib/date';
+import { addDays, fromISODate, todayISO } from '@/lib/date';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -60,7 +60,7 @@ export function MicronutrientsScreen() {
   const isToday = date === todayISO();
   const dateLabel = isToday
     ? 'Today'
-    : new Date(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    : fromISODate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
   const groups: Array<{ title: string; group: MicroGroup }> = [
     { title: 'Vitamins', group: 'vitamin' },

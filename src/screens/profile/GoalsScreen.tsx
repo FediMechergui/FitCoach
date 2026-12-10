@@ -29,7 +29,8 @@ export function GoalsScreen() {
   const [fat, setFat] = useState(goal ? String(goal.fatG) : '');
   const [water, setWater] = useState(goal ? String(goal.waterGoalMl) : '2500');
   const [caffeine, setCaffeine] = useState(goal ? String(goal.caffeineSoftLimitMg) : '400');
-  const [automatic, setAutomatic] = useState(false);
+  const [automatic, setAutomatic] = useState(goal?.manual === false);
+  const [tdee, setTdee] = useState(goal?.tdee ?? null);
 
   const save = () => {
     try {
@@ -41,7 +42,7 @@ export function GoalsScreen() {
       waterGoalMl: finiteNumber(water, 'Water', 250, 15000),
       caffeineSoftLimitMg: finiteNumber(caffeine, 'Caffeine limit', 0, 2000),
       manual: !automatic,
-      tdee: goal?.tdee ?? null,
+      tdee,
     });
     load();
     navigation.goBack();
@@ -56,6 +57,7 @@ export function GoalsScreen() {
       setCarbs(String(g.carbsG));
       setFat(String(g.fatG));
       setWater(String(g.waterGoalMl));
+      setTdee(g.tdee);
       setAutomatic(true);
     }
   };

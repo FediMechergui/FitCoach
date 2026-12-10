@@ -3859,7 +3859,7 @@ console.log('\nNutrition 3.0 - the diary earns edit:');
   check('The X-delete forgives: snapshot first, then a six-second Undo', /const snap = snapshotFood\(id\);/.test(scr) && /actionLabel: 'Undo',\s*\n\s*onAction: \(\) => restoreFood\(snap\),/.test(scr));
   check('...and no blocking Alert guards the diary', !/Alert\.alert/.test(scr));
   check('Only precise entries offer the quantity field', /editing\.logMode === 'precise' \? \(\s*\n\s*<Input/.test(scr));
-  check('The edited time stays anchored to the day being viewed', scr.includes('new Date(`${date}T${'));
+  check('The edited time stays anchored to the day being viewed', scr.includes("resolveEatenAt({ kind: 'clock', hhmm: editTime }, date)"));
   check('The meal slot moves through a segmented control over all four slots', /SegmentedControl\s*\n\s*options=\{MEAL_TYPES\.map/.test(scr));
 }
 
@@ -5379,17 +5379,17 @@ console.log('\nEvery release is an OTA that lands - 3.9.1:');
 {
   const rel = fs.readFileSync('scripts/release.js', 'utf8');
   const at = (re: RegExp) => rel.search(re);
-  const publish = at(/run\(`eas update --branch/);
-  check('Nothing is published from uncommitted or unpushed code', at(/git status --porcelain --untracked-files=no/) > -1 && at(/rev-list --count @\{u\}\.\.HEAD/) > -1 && at(/git status --porcelain/) < publish);
+  const publish = at(/capture\(`eas update --channel/);
+  check('Nothing is published from uncommitted or unpushed code', at(/capture\('git status --porcelain'\)/) > -1 && at(/upstream !== capture\('git rev-parse HEAD'\)/) > -1 && at(/git status --porcelain/) < publish);
   check('...nor code that fails the type check or this suite', at(/quiet\('npx tsc --noEmit'\)/) > -1 && at(/quiet\('npx tsx scripts\/verify-engines\.ts'\)/) > -1 && at(/verify-engines\.ts'\)/) < publish);
   check('...nor code whose native side differs from the installed APK', at(/np\.differences\(base, np\.currentProfile\(\)\)/) > -1 && at(/np\.differences/) < publish);
   check('A dry run checks everything and publishes nothing', at(/if \(checkOnly\)/) > -1 && at(/if \(checkOnly\)/) < publish);
-  check('The update is read back from EAS before any tag or GitHub Release', at(/eas update:list --branch/) > publish && at(/eas update:list --branch/) < at(/git tag -a/) && /latest\.runtimeVersion === expectedRuntime/.test(rel) && /\/android\/\.test/.test(rel));
+  check('The update is read back from EAS before any tag or GitHub Release', at(/eas update:view/) > publish && at(/eas update:view/) < at(/git tag -a/) && rel.includes('update.runtimeVersion === expectedRuntime') && rel.includes('update.id === android.id') && rel.includes('update.group === android.group'));
   const np = fs.readFileSync('scripts/native-profile.js', 'utf8');
   check('The native profile covers permissions, plugins, the runtime, native dependencies and local modules', ['permissions', 'plugins', 'runtimeVersion', 'nativeDependencies', 'localModules', 'configPlugins', 'updates'].every((k) => np.includes(k)));
   const base = JSON.parse(fs.readFileSync('scripts/native-baseline.json', 'utf8'));
   check('A baseline is committed for the installed APK, and it holds nothing secret', !!base.apk && Object.keys(base.dependencies).length > 10 && !/password|keystore|secret|token|apiKey/i.test(JSON.stringify(base)));
-  check('The baseline APK listens on the channel releases publish to', base.config.updates?.requestHeaders?.['expo-channel-name'] === 'preview' && /const branch = 'preview'/.test(rel));
+  check('The baseline APK listens on the channel releases publish to', base.config.updates?.requestHeaders?.['expo-channel-name'] === 'preview' && /const channel = 'preview'/.test(rel));
   check('The baseline uses the app-version runtime policy', base.config.runtimeVersion?.policy === 'appVersion' && typeof base.config.version === 'string');
   const ba = fs.readFileSync('scripts/local-android.cjs', 'utf8');
   check('A local APK lands in builds/, out of reach of the update export that empties dist/', /path\.join\(root, 'builds'\)/.test(ba) && /^\/builds\/\r?$/m.test(fs.readFileSync('.gitignore', 'utf8')));

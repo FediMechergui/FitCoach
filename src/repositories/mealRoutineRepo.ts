@@ -1,4 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm';
+import { atomic } from '@/db/atomic';
 import { db } from '@/db/client';
 import { mealRoutines, type MealRoutine, type MealType } from '@/db/schema';
 import { roundGrams, roundKcal } from '@/lib/format';
@@ -140,40 +141,42 @@ export function applyMealRoutine(
   date: string = todayISO(),
   userId: number = PRIMARY_USER_ID
 ): number {
-  const routine = db
-    .select()
-    .from(mealRoutines)
-    .where(and(eq(mealRoutines.id, routineId), eq(mealRoutines.userId, userId)))
-    .get();
-  if (!routine) return 0;
+  return atomic(() => {
+    const routine = db
+      .select()
+      .from(mealRoutines)
+      .where(and(eq(mealRoutines.id, routineId), eq(mealRoutines.userId, userId)))
+      .get();
+    if (!routine) return 0;
 
-  const items = parseItems(routine.itemsJson);
-  const wholeDay = routine.mealType === null;
-  for (const i of items) {
-    addPreciseFood(
-      {
-        mealType: wholeDay ? i.mealType : (intoMeal ?? routine.mealType ?? i.mealType),
-        foodName: i.foodName,
-        quantity: 1, // the snapshot is already the eaten amount
-        servingSize: i.servingSize ?? undefined,
-        calories: i.calories,
-        proteinG: i.proteinG,
-        carbsG: i.carbsG,
-        fatG: i.fatG,
-        fiberG: i.fiberG,
-        micros: i.micros ?? undefined,
-        form: i.form ?? undefined,
-        date,
-      },
-      userId
-    );
-  }
+    const items = parseItems(routine.itemsJson);
+    const wholeDay = routine.mealType === null;
+    for (const i of items) {
+      addPreciseFood(
+        {
+          mealType: wholeDay ? i.mealType : (intoMeal ?? routine.mealType ?? i.mealType),
+          foodName: i.foodName,
+          quantity: 1, // the snapshot is already the eaten amount
+          servingSize: i.servingSize ?? undefined,
+          calories: i.calories,
+          proteinG: i.proteinG,
+          carbsG: i.carbsG,
+          fatG: i.fatG,
+          fiberG: i.fiberG,
+          micros: i.micros ?? undefined,
+          form: i.form ?? undefined,
+          date,
+        },
+        userId
+      );
+    }
 
-  db.update(mealRoutines)
-    .set({ useCount: routine.useCount + 1, lastUsedAt: Date.now() })
-    .where(eq(mealRoutines.id, routineId))
-    .run();
-  return items.length;
+    db.update(mealRoutines)
+      .set({ useCount: routine.useCount + 1, lastUsedAt: Date.now() })
+      .where(eq(mealRoutines.id, routineId))
+      .run();
+    return items.length;
+  });
 }
 
 export function deleteMealRoutine(id: number, userId: number = PRIMARY_USER_ID): void {

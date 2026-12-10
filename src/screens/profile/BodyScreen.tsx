@@ -17,6 +17,7 @@ import { latestWeight, weighInHistory, type WeighInExtra } from '@/repositories/
 import { goalHistoryList } from '@/repositories/goalHistoryRepo';
 import { computeBodyComp, ffmiCategory, MEASUREMENT_FIELDS, type BodyComp } from '@/lib/bodyComposition';
 import { GOAL_LABELS, GOAL_NOTES, GOAL_ORDER, type Goal, type RateOfChange } from '@/lib/calories';
+import { todayISO } from '@/lib/date';
 import { fmtNum } from '@/lib/format';
 
 /** Composition readings a bio-impedance scale gives you (all optional). */
@@ -67,13 +68,15 @@ export function BodyScreen() {
 
   const reload = useCallback(() => {
     const w = latestWeight();
-    if (w) {
+    if (w?.date === todayISO()) {
       const next: Form = { weightKg: String(w.weightKg) };
       for (const key of ALL_KEYS) {
         const v = (w as unknown as Record<string, number | null>)[key];
         if (v != null) next[key] = String(v);
       }
       setForm(next);
+    } else {
+      setForm({});
     }
     setHistory(weighInHistory().slice(-30).reverse());
     setGoalLog(goalHistoryList(10));
@@ -106,9 +109,13 @@ export function BodyScreen() {
     }
     const extra: Record<string, number | null> = {};
     for (const key of ALL_KEYS) extra[key] = num(key);
-    logWeight(weightKg, extra as WeighInExtra);
-    reload();
-    Alert.alert('Saved ✓', 'Measurement recorded — your targets were recalculated from it.');
+    try {
+      logWeight(weightKg, extra as WeighInExtra);
+      reload();
+      Alert.alert('Saved', 'Today’s measurements were recorded.');
+    } catch (error) {
+      Alert.alert('Could not save measurements', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   const applyGoal = () => {

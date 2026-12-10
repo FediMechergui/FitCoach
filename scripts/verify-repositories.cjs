@@ -76,7 +76,22 @@ const { useUserStore } = require('../src/stores/userStore.ts');
 const { todayISO, daysAgoISO, fromISODate, nextDayMs } = require('../src/lib/date.ts');
 const store = useUserStore.getState;
 user.ensureUser(); store().load();
-store().completeOnboarding({ name:'Test Athlete', gender:'male', sex:'male', birthdate:'1995-01-01', heightCm:175, weightKg:75, activityLevel:'moderate', goal:'maintain', rate:'moderate', experienceLevel:'beginner' });
+const onboarding = { name:'Test Athlete', gender:'male', sex:'male', birthdate:'1995-01-01', heightCm:175, weightKg:75, activityLevel:'moderate', goal:'maintain', rate:'moderate', experienceLevel:'beginner' };
+test('an interrupted onboarding save rolls back the profile, weigh-in and targets together', () => {
+  const before = { user: user.getUser(), weight: user.latestWeight(), goal: user.getNutritionGoal() };
+  // Fail when the final step stamps the onboarding date.
+  failSql = /update "users" set "onboarded_at"/i;
+  try {
+    assert.throws(() => store().completeOnboarding(onboarding), /injected/);
+  } finally {
+    failSql = null;
+  }
+  assert.deepEqual(user.getUser(), before.user);
+  assert.deepEqual(user.latestWeight(), before.weight);
+  assert.deepEqual(user.getNutritionGoal(), before.goal);
+  assert.equal(store().currentWeightKg, null);
+});
+store().completeOnboarding(onboarding);
 test('manual goals survive profile and weight changes; zero caffeine is valid', () => {
   user.upsertNutritionGoal({ ...user.getNutritionGoal(), manual:true, calorieTarget:2101, waterGoalMl:3456, caffeineSoftLimitMg:0 });
   store().load(); store().updateProfile({unitPreference:'imperial'}); store().logWeight(76);
@@ -187,6 +202,42 @@ test('routine retains activity type, planned sets and rest', () => {
   assert.equal(r.sessionType,'strength'); assert.equal(r.prescription[0].restSeconds,150);
   assert.equal(r.prescription[0].sets[0].weightKg,50);assert.equal(r.prescription[0].sets[0].completed,false);
 });
+test('programme meals stay on the selected diary day and roll back as a group', () => {
+  const date = '2024-03-10';
+  const entry = {mealType:'lunch', foodName:'Test meal', quantity:1, calories:100, proteinG:5, carbsG:15, fatG:2};
+  const before = food.foodEntriesForDay(date).length;
+  assert.throws(() => food.addPreciseFoods([entry, {...entry, quantity:0}], date));
+  assert.equal(food.foodEntriesForDay(date).length, before);
+  food.addPreciseFoods([entry, {...entry, quantity:2}], date);
+  assert.equal(food.foodEntriesForDay(date).length, before + 2);
+  const routines = require('../src/repositories/mealRoutineRepo.ts');
+  const id = routines.saveMealRoutine('Test lunch', 'lunch', date);
+  failSql = /update "meal_routines"/i;
+  try {
+    assert.throws(() => routines.applyMealRoutine(id, 'dinner', date), /injected/);
+  } finally { failSql = null; }
+  assert.equal(food.foodEntriesForDay(date).length, before + 2);
+});
+test('meal times use local clock hours on daylight-saving transition days', () => {
+  const {resolveEatenAt} = require('../src/lib/eatenAt.ts');
+  const now = new Date(2025, 0, 1).getTime();
+  for (const date of ['2024-03-10', '2024-11-03']) {
+    const day = fromISODate(date);
+    assert.equal(resolveEatenAt({kind:'now'}, date, now), day.setHours(12, 0, 0, 0));
+    assert.equal(resolveEatenAt({kind:'clock', hhmm:'18:45'}, date, now), day.setHours(18, 45, 0, 0));
+  }
+});
+test('editing sleep and work logs preserves notes omitted by their editors', () => {
+  const date = '2024-03-11';
+  sleep.logSleep({date, hours:8, notes:'Interrupted sleep'});
+  sleep.logSleep({date, hours:7.5, quality:4});
+  assert.equal(sleep.sleepForDate(date).notes, 'Interrupted sleep');
+  sleep.logSleep({date, hours:7.5, notes:null});
+  assert.equal(sleep.sleepForDate(date).notes, null);
+  work.logWork({date, minutes:420, notes:'Split shift'});
+  work.logWork({date, minutes:450, quality:3});
+  assert.equal(work.workForDate(date).notes, 'Split shift');
+});
 test('diet suggestions respect exclusions and report target mismatches', () => {
   const {generateDietPlan}=require('../src/lib/dietPlan.ts');
   const target={calories:2626,protein:135,carbs:337,fat:82};
@@ -197,6 +248,55 @@ test('diet suggestions respect exclusions and report target mismatches', () => {
     assert.ok(Math.abs(plan.totals.protein-target.protein)<=target.protein*.1 || plan.warnings.length>0);
   }
 });
+test('a failed walk finish preserves the live session for a single retry', () => {
+  const activity = require('../src/repositories/activityRepo.ts');
+  activity.startLiveWalk({ mode: 'walk', source: 'gps' });
+  const startTime = activity.getLiveWalk().startTime;
+  const finished = { mode: 'walk', startTime, endTime: startTime + 60000, steps: 42,
+    distanceM: 35, durationS: 60, caloriesBurned: 3, source: 'gps' };
+  const savedCount = () => native.prepare('SELECT COUNT(*) AS n FROM walk_sessions').get().n;
+  const before = savedCount();
+  failSql = /update "live_walks"/i;
+  try { assert.throws(() => activity.finishLiveWalk(finished), /injected/); }
+  finally { failSql = null; }
+  assert.equal(activity.getLiveWalk().active, true);
+  assert.equal(savedCount(), before);
+  const id = activity.finishLiveWalk(finished);
+  assert.equal(activity.getLiveWalk().active, false);
+  assert.equal(activity.getWalkSession(id).steps, 42);
+  assert.throws(() => activity.finishLiveWalk(finished), /no longer tracking/);
+  assert.equal(savedCount(), before + 1);
+  activity.deleteWalkSession(id);
+});
+async function verifyCancelledGpsStart() {
+  let approve;
+  let starts = 0;
+  const platformLoad = Module._load;
+  const location = {
+    requestForegroundPermissionsAsync: () => new Promise(resolve => { approve = resolve; }),
+    requestBackgroundPermissionsAsync: async () => ({ granted: true }),
+    hasStartedLocationUpdatesAsync: async () => false,
+    startLocationUpdatesAsync: async () => { starts++; },
+    Accuracy: { High: 4 }, ActivityType: { Fitness: 3 },
+  };
+  Module._load = function(id, ...rest) {
+    if (id === 'expo-location') return location;
+    if (id === './outdoorAlerts') return { runOutdoorTick() {} };
+    return platformLoad.call(this, id, ...rest);
+  };
+  try {
+    const gps = require('../src/services/locationTracking.ts');
+    const starting = gps.startRouteTracking('walk');
+    await gps.stopRouteTracking();
+    approve({ granted: true });
+    assert.equal(await starting, false);
+    assert.equal(starts, 0);
+    const next = gps.startRouteTracking('walk');
+    approve({ granted: true });
+    assert.equal(await next, true);
+    assert.equal(starts, 1);
+  } finally { Module._load = platformLoad; }
+}
 test('sensor snapshots and session steps do not double-count or erase each other', () => {
   const activity=require('../src/repositories/activityRepo.ts');
   const day='2026-10-10';
@@ -267,6 +367,27 @@ test('encrypted backups round-trip and reject tampering, wrong keys and unsafe s
   assert.deepEqual(crypto.parseRecoveryCode(crypto.recoveryCode(key)),key);
   assert.throws(()=>crypto.parseRecoveryCode('1234'));
 });
+test('restored step totals retain both the sensor floor and the manual walk contribution', () => {
+  const backup = require('../src/repositories/backupRepo.ts');
+  const activity = require('../src/repositories/activityRepo.ts');
+  const date = '2025-09-11';
+  native.exec('UPDATE sessions SET archived_at=start_time WHERE end_time IS NULL');
+  activity.setDailySteps(date, 1000, 800, 60);
+  activity.addSteps(600, 500, 45, date);
+  const snapshot = backup.captureSnapshot();
+  backup.restoreSnapshot(snapshot);
+  activity.removeSteps(600, 500, 45, date);
+  assert.equal(activity.getDailySteps(date).stepCount, 1000);
+  activity.addSteps(200, 150, 10, date);
+  assert.equal(activity.getDailySteps(date).stepCount, 1000);
+
+  const invalid = structuredClone(snapshot);
+  invalid.stepSources[0].key = 'openrouter.apiKey';
+  assert.throws(() => backup.restoreSnapshot(invalid), /step source/);
+  delete snapshot.stepSources;
+  backup.restoreSnapshot(snapshot);
+  assert.equal(activity.getDailySteps(date).stepCount, 1000);
+});
 test('backup snapshot excludes credentials; restore is transactional and validates before mutation', () => {
   const repo=require('../src/repositories/backupRepo.ts');
   native.exec("UPDATE sessions SET archived_at=start_time WHERE end_time IS NULL");
@@ -335,6 +456,65 @@ test('set timing excludes pauses, survives recovery and closes rest at its actua
     const before=JSON.stringify(timing.timingRows(id));session.finalizeSession(id);assert.equal(JSON.stringify(timing.timingRows(id)),before);
     session.updateSet(set,{durationS:45});assert.equal(session.getSessionDetail(id).logs[0].sets[0].durationSource,'manual');
   } finally {Date.now=realNow;}
+});
+test('repeated exercises retain separate prescriptions and a failed planned workout can be retried', () => {
+  const routines = require('../src/repositories/routinesRepo.ts');
+  const calendar = require('../src/repositories/calendarRepo.ts');
+  const exerciseId = native.prepare("SELECT id FROM exercises WHERE tracking_type='reps_weight' LIMIT 1").get().id;
+  const original = session.startSession('strength');
+  for (const reps of [12, 6]) {
+    const log = session.addExerciseToSession(original, exerciseId);
+    session.setExerciseRest(log, reps * 10);
+    session.addSet(log, {reps, weightKg: 30});
+  }
+  const routine = routines.saveSessionRoutine('Warmup and working blocks', original);
+  session.finalizeSession(original);
+  assert.deepEqual(routine.prescription.map(p => [p.sets[0].reps, p.restSeconds]), [[12, 120], [6, 60]]);
+  calendar.savePlannedSession('2026-12-15', 'Two blocks', routine.id);
+  const plan = calendar.plannedSessions().find(entry => entry.routine_id === routine.id);
+  const opts = {prescription: routine.prescription, calendarEntryId: plan.id};
+  for (const failure of [/insert into "set_entries"/i, /UPDATE training_calendar SET session_id/i]) {
+    failSql = failure;
+    try { assert.throws(() => session.startSession('strength', opts), /injected/); }
+    finally { failSql = null; }
+    assert.equal(session.activeSession(), undefined);
+    assert.equal(calendar.plannedSessions().find(row => row.id === plan.id).session_id, null);
+  }
+  const id = session.startSession('strength', opts);
+  assert.equal(calendar.plannedSessions().find(row => row.id === plan.id).session_id, id);
+  assert.deepEqual(session.getSessionDetail(id).logs.map(log => log.sets[0].reps), [12, 6]);
+  session.deleteSession(id);
+  calendar.deletePlanned(plan.id);
+});
+test('revisiting training preserves live timer provenance and repeating requires a recorded set', () => {
+  const notificationModule = require.resolve('../src/services/sessionNotifications.ts');
+  const toastModule = require.resolve('../src/components/ui/Toast.tsx');
+  const savedNotifications = require.cache[notificationModule];
+  const savedToast = require.cache[toastModule];
+  require.cache[notificationModule] = {exports: {showOngoingNotification() {}, dismissOngoingNotification() {}}};
+  require.cache[toastModule] = {exports: {toast() {}}};
+  try {
+    const {useSessionStore} = require('../src/stores/sessionStore.ts');
+    const timing = require('../src/repositories/timingRepo.ts');
+    const exerciseId = native.prepare('SELECT id FROM exercises WHERE id NOT IN (SELECT exercise_id FROM exercise_logs) LIMIT 1').get().id;
+    const state = useSessionStore.getState;
+    state().begin('strength');
+    const id = state().activeId;
+    const log = state().addExercise(exerciseId);
+    timing.startWork(id, log);
+    state().resume();
+    assert.equal(timing.timingSummary(id).reviewRequired, false);
+    assert.equal(state().repeatLastSet(log, exerciseId), undefined);
+    assert.equal(session.completedSetsOf(log), 0);
+    state().logSet(log, {reps: 8, weightKg: 20, toFailure: true});
+    const last = state().repeatLastSet(log, exerciseId);
+    assert.equal(last.reps, 8);
+    assert.equal(session.completedSetsOf(log), 2);
+    state().cancel();
+  } finally {
+    if (savedNotifications) require.cache[notificationModule] = savedNotifications; else delete require.cache[notificationModule];
+    if (savedToast) require.cache[toastModule] = savedToast; else delete require.cache[toastModule];
+  }
 });
 test('timer transitions roll back atomically and clock reversal never creates negative time',()=>{
   const timing=require('../src/repositories/timingRepo.ts');
@@ -462,8 +642,8 @@ test('session creation and calendar links survive failures and deletion correctl
   const before=native.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
   failSql=/INSERT INTO workout_timing/;assert.throws(()=>session.startSession('strength'),/injected/);failSql=null;
   assert.equal(native.prepare('SELECT COUNT(*) AS n FROM sessions').get().n,before);
-  const id=session.startSession('strength');calendar.savePlannedSession('2026-11-20','Planned workout',null);
-  const planned=calendar.plannedSessions().at(-1);calendar.linkPlanned(planned.id,id);
+  calendar.savePlannedSession('2026-11-20','Planned workout',null);
+  const planned=calendar.plannedSessions().at(-1);const id=session.startSession('strength',{calendarEntryId:planned.id});
   session.deleteSession(id);assert.equal(calendar.plannedSessions().find(p=>p.id===planned.id).session_id,null);
 });
 
@@ -482,6 +662,8 @@ test('routine deletion undo restores prescriptions, identity and calendar links'
 });
 
 (async () => {
+  await verifyCancelledGpsStart();
+  passed++; console.log('PASS GPS permission granted after Finish cannot restart the stopped tracker');
   const {kvSetStrict}=require('../src/repositories/kvRepo.ts');
   const backup=require('../src/services/backup.ts');
   secureValues.set('fitcoach.backup.session',JSON.stringify({id:'schedule-test',email:'test@example.invalid'}));

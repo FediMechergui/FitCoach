@@ -77,6 +77,13 @@ export function addPreciseFood(input: PreciseFoodInput, userId: number = PRIMARY
   return Number(res.lastInsertRowId);
 }
 
+/** Save the entire meal or day before acknowledging it to the user. */
+export function addPreciseFoods(inputs: PreciseFoodInput[], date: string): void {
+  atomic(() => {
+    for (const input of inputs) addPreciseFood({ ...input, date });
+  });
+}
+
 /**
  * Honest-log mode (spec §3.5): store the plain-language description and a rough
  * macro estimate flagged `isEstimated`. If the caller overrides macros (user

@@ -21,11 +21,16 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '4.1.1',
     date: '2026-12-10',
-    title: 'Workout timing and walk restoration fixes',
+    title: 'More reliable workouts, food logs and backups',
     highlights: [
       'Completing a timed set preserves its manually entered duration.',
       'Rest timers run until their scheduled deadline.',
       'Undoing a walk correction restores the original recorded pace.',
+      'A failed walk save can be retried. Reopening a ride preserves its activity type and route.',
+      'Planned workouts keep each exercise prescription, including repeated exercises. The calendar refreshes when you return.',
+      'Programme meals use the selected diary date. Logging a meal with several foods saves all its items together.',
+      'Editing sleep preserves recorded times and notes. Restoring a backup preserves step contributions and the last upload time.',
+      'Onboarding saves your profile and targets together. Measurement entry, automatic targets and accessible controls have been corrected.',
     ],
   },
   {

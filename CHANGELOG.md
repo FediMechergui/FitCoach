@@ -10,11 +10,18 @@ the app's **Profile → App version** both reflect the latest and show "Up to da
 
 ---
 
-## v4.1.1 — Workout timing and walk restoration fixes (2026-12-10)
+## v4.1.1 — More reliable workouts, food logs and backups (2026-12-10)
 
 - Completing a timed set preserves its manually entered duration.
 - Rest timers run until their scheduled deadline.
 - Undoing a walk correction restores the original recorded pace.
+- A failed walk save can be retried. Reopening a ride preserves its activity type and route, and finishing while a GPS permission dialog is open prevents tracking from restarting.
+- Planned workouts store their prescriptions and calendar link together. Repeated exercises keep their own load, reps and rest. The calendar refreshes when you return.
+- Programme meals use the selected diary date. Logging a meal with several foods saves all its items together. Diary times account for local daylight-saving changes.
+- Editing sleep and work preserves saved notes. Restoring a backup preserves manual and sensor step contributions for newly captured backups, and preserves the last upload time.
+- Onboarding saves the profile, measurements and targets together. Body measurement entry opens the current day's record, automatic targets retain their mode, and shared controls improve focus and accessibility.
+
+This update targets the 4.1.0 runtime. For a first install, [download the Android APK](https://github.com/FediMechergui/FitCoach/releases/download/v4.1.0/FitCoach-4.1.0-vc6.apk).
 
 ## v4.1.0 — Recorded timing, your gym and reviewable coaching (2026-11-17)
 

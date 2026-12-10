@@ -42,6 +42,7 @@ export function SleepScreen() {
     useCallback(() => {
       load(date);
       const row = sleepForDate(date);
+      setMode(row?.bedtime && row?.wakeTime ? 'range' : 'quick');
       setHours(row?.hours ?? 8); setQuality(row?.quality ?? null);
       setBedtime(row?.bedtime ?? '23:30'); setWakeTime(row?.wakeTime ?? '07:00');
       setCorrelation(sleepTrainingCorrelation(30));

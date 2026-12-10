@@ -1,7 +1,8 @@
 import { create } from 'zustand';
-import { saveWalkSession } from '@/repositories/activityRepo';
+import { finishLiveWalk } from '@/repositories/activityRepo';
 import {
   getLiveSnapshot,
+  getWalkResult,
   getWalkPermissions,
   reconcileSteps,
   resumeWalkTracking,
@@ -17,6 +18,7 @@ import { useUserStore } from './userStore';
 export interface WalkStopResult {
   /** the saved walk_sessions row */
   walkId: number;
+  route: LatLng[];
   activity: string;
   steps: number;
   distanceM: number;
@@ -169,8 +171,7 @@ export const useWalkStore = create<WalkState>((set, get) => ({
     const s = get();
     if (!s.active || !s.startedAt) return null;
 
-    const result = stopWalkTracking();
-    set({ active: false, startedAt: null });
+    const result = getWalkResult();
     if (!result) return null;
 
     const weightKg = useUserStore.getState().currentWeightKg ?? 75;
@@ -188,7 +189,7 @@ export const useWalkStore = create<WalkState>((set, get) => ({
     // Moving pace — wall-clock would make a paused session look slower than it ran.
     const avgPace = result.distanceM > 0 ? result.activeSec / (result.distanceM / 1000) : null;
 
-    const walkId = saveWalkSession({
+    const walkId = finishLiveWalk({
       mode: result.mode,
       activity: result.activity,
       startTime: result.startTime,
@@ -202,8 +203,12 @@ export const useWalkStore = create<WalkState>((set, get) => ({
       routeJson: result.route.length > 1 ? JSON.stringify(result.route) : null,
     });
 
+    set({ active: false, startedAt: null });
+    stopWalkTracking();
+
     return {
       walkId,
+      route: result.route,
       activity: result.activity,
       steps: result.steps,
       distanceM: result.distanceM,

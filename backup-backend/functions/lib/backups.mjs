@@ -63,7 +63,11 @@ export function createBackupHandler({ store, authenticate, deleteAccount, now = 
         const drafts = await keys(store, `${prefix}drafts/`);
         for (const key of drafts) {
           const draft = await store.get(key, { type: 'json' });
-          if (draft && now() - draft.createdAt > 3600_000) await removeVersion(store, prefix, draft.id);
+          if (draft && now() - draft.createdAt > 3600_000) {
+            // A completed upload can still have a draft after an interrupted finalization.
+            if (await store.get(`${prefix}manifests/${draft.id}`, { type: 'json' })) await store.delete(key);
+            else await removeVersion(store, prefix, draft.id);
+          }
         }
         if ((await keys(store, `${prefix}drafts/`)).length >= 2) return response({ error: 'Two uploads are already in progress. Retry in an hour.' }, 429);
         const backup = { id: randomUUID(), createdAt: now(), format: 1, schema: input.schema, keyId: input.keyId,
@@ -93,22 +97,25 @@ export function createBackupHandler({ store, authenticate, deleteAccount, now = 
         }
       }
       if (id && !part && request.method === 'POST') {
-        const draft = await store.get(`${prefix}drafts/${id}`, { type: 'json' });
-        if (!draft) return response({ error: 'Upload expired' }, 404);
-        const digest = createHash('sha256');
-        for (let i = 0; i < draft.chunks.length; i++) {
-          const bytes = await store.get(`${prefix}chunks/${id}/${i}`, { type: 'arrayBuffer' });
-          if (!bytes || bytes.byteLength !== draft.chunks[i].size || sha256(Buffer.from(bytes)) !== draft.chunks[i].sha256)
-            return response({ error: 'Upload incomplete; previous backups remain available' }, 409);
-          digest.update(Buffer.from(bytes));
+        const completed = await store.get(`${prefix}manifests/${id}`, { type: 'json' });
+        const version = completed ?? await store.get(`${prefix}drafts/${id}`, { type: 'json' });
+        if (!version) return response({ error: 'Upload expired' }, 404);
+        if (!completed) {
+          const digest = createHash('sha256');
+          for (let i = 0; i < version.chunks.length; i++) {
+            const bytes = await store.get(`${prefix}chunks/${id}/${i}`, { type: 'arrayBuffer' });
+            if (!bytes || bytes.byteLength !== version.chunks[i].size || sha256(Buffer.from(bytes)) !== version.chunks[i].sha256)
+              return response({ error: 'Upload incomplete; previous backups remain available' }, 409);
+            digest.update(Buffer.from(bytes));
+          }
+          if (digest.digest('hex') !== version.sha256) return response({ error: 'Backup integrity check failed' }, 409);
+          if (await store.get(`${prefix}deleting`, { type: 'json' })) return response({ error: 'Account deletion is in progress.' }, 409);
+          await writeOwned(`${prefix}manifests/${id}`, version);
         }
-        if (digest.digest('hex') !== draft.sha256) return response({ error: 'Backup integrity check failed' }, 409);
-        if (await store.get(`${prefix}deleting`, { type: 'json' })) return response({ error: 'Account deletion is in progress.' }, 409);
-        await writeOwned(`${prefix}manifests/${id}`, draft);
         await store.delete(`${prefix}drafts/${id}`);
         const manifests = await Promise.all((await keys(store, `${prefix}manifests/`)).map(k => store.get(k, { type: 'json' })));
         for (const old of manifests.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt).slice(3)) await removeVersion(store, prefix, old.id);
-        return response({ saved: true, createdAt: draft.createdAt });
+        return response({ saved: true, createdAt: version.createdAt });
       }
       if (id && !part && request.method === 'DELETE') {
         await removeVersion(store, prefix, id);

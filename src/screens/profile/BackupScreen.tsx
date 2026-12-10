@@ -24,9 +24,9 @@ export function BackupScreen() {
   useEffect(()=>{ const timer=setInterval(()=>setStatus(backupStatus()),2000); return ()=>clearInterval(timer); },[]);
   const action=async(work:()=>Promise<void>)=>{
     setBusy(true);setMessage('');
-    try { await work(); setAccount(backupAccount());setStatus(backupStatus()); }
+    try { await work(); }
     catch(e) {setMessage(e instanceof Error?e.message:'The operation failed. Please retry.');}
-    finally {setBusy(false);}
+    finally {setAccount(backupAccount());setStatus(backupStatus());setBusy(false);}
   };
   const signedIn=async()=>{await signInBackup(email,password);setPassword('');setVersions(await listBackups());setMessage('Signed in. Set up or unlock your recovery key to enable automatic backups.');};
   const restore=()=>{

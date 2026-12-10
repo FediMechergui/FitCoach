@@ -14,7 +14,7 @@ import {
 import { computeTargets, recommendedWaterMl, type CalorieInputs } from '@/lib/calories';
 import { computeBodyComp } from '@/lib/bodyComposition';
 import { recordGoalChange } from '@/repositories/goalHistoryRepo';
-import { estimateBodyType } from '@/lib/bodyType';
+import { atomic } from '@/db/atomic';
 import { ageFromBirthdate } from '@/lib/date';
 import { CAFFEINE_SOFT_LIMIT_MG } from '@/data/beverages';
 
@@ -174,46 +174,40 @@ export const useUserStore = create<UserState>((set, get) => ({
   },
 
   completeOnboarding: (data) => {
-    const bodyType = estimateBodyType({
-      heightCm: data.heightCm,
-      weightKg: data.weightKg,
-      waistCm: data.waistCm,
-      hipCm: data.hipCm,
-      sex: data.sex,
+    atomic(() => {
+      updateUser({
+        name: data.name,
+        unitPreference: data.unitPreference ?? 'metric',
+        gender: data.gender,
+        sex: data.sex,
+        birthdate: data.birthdate,
+        heightCm: data.heightCm,
+        activityLevel: data.activityLevel,
+        goal: data.goal,
+        rateOfChange: data.rate,
+        bodyType: null,
+        ...(data.experienceLevel ? { experienceLevel: data.experienceLevel } : {}),
+      });
+      addWeighIn(data.weightKg, {
+        bodyFatPct: data.bodyFatPct ?? null,
+        waistCm: data.waistCm ?? null,
+        hipCm: data.hipCm ?? null,
+      });
+      // Compute initial targets, then mark onboarded.
+      const user = getUser()!;
+      const result = computeTargets(inputsFor(user, data.weightKg));
+      upsertNutritionGoal({
+        manual: false,
+        calorieTarget: result.calorieTarget,
+        proteinG: result.macros.protein,
+        carbsG: result.macros.carbs,
+        fatG: result.macros.fat,
+        waterGoalMl: recommendedWaterMl(data.weightKg),
+        caffeineSoftLimitMg: CAFFEINE_SOFT_LIMIT_MG,
+        tdee: result.tdee,
+      });
+      markOnboarded();
     });
-    updateUser({
-      name: data.name,
-      unitPreference: data.unitPreference ?? 'metric',
-      gender: data.gender,
-      sex: data.sex,
-      birthdate: data.birthdate,
-      heightCm: data.heightCm,
-      activityLevel: data.activityLevel,
-      goal: data.goal,
-      rateOfChange: data.rate,
-      bodyType: null,
-      ...(data.experienceLevel ? { experienceLevel: data.experienceLevel } : {}),
-    });
-    addWeighIn(data.weightKg, {
-      bodyFatPct: data.bodyFatPct ?? null,
-      waistCm: data.waistCm ?? null,
-      hipCm: data.hipCm ?? null,
-    });
-    set({ currentWeightKg: data.weightKg });
-    // Compute initial targets, then mark onboarded.
-    const user = getUser()!;
-    const result = computeTargets(inputsFor(user, data.weightKg));
-    upsertNutritionGoal({
-      manual: false,
-      calorieTarget: result.calorieTarget,
-      proteinG: result.macros.protein,
-      carbsG: result.macros.carbs,
-      fatG: result.macros.fat,
-      waterGoalMl: recommendedWaterMl(data.weightKg),
-      caffeineSoftLimitMg: CAFFEINE_SOFT_LIMIT_MG,
-      tdee: result.tdee,
-    });
-    markOnboarded();
     get().load();
   },
 }));

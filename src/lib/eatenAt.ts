@@ -1,3 +1,5 @@
+import { fromISODate, toISODate } from './date';
+
 /**
  * When was the meal actually finished?
  *
@@ -32,38 +34,23 @@ export function parseHHMM(text: string): number | null {
   return h * 60 + min;
 }
 
-/** Local midnight (epoch ms) of an ISO date, in the device's zone. */
-function localMidnight(dateISO: string): number {
-  const [y, mo, d] = dateISO.split('-').map(Number);
-  return new Date(y, (mo ?? 1) - 1, d ?? 1, 0, 0, 0, 0).getTime();
+/** Return the local clock time on the diary day, including daylight-saving transitions. */
+function clockOnDay(dateISO: string, minutes: number): number {
+  const day = fromISODate(dateISO);
+  return day.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
 }
 
-const todayISOOf = (now: number): string => {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
-/**
- * The timestamp to store for a meal on `dateISO` given the user's choice, or
- * `undefined` to let the row take the database default (now) — which is what
- * "just now" on today means, and keeps every existing caller byte-identical.
- *
- * Rules:
- *   • never in the future — clamped to `now`;
- *   • "ago" and "clock" on a PAST diary date are anchored to that date, so a
- *     meal added to yesterday at 20:00 lands at yesterday 20:00;
- *   • "just now" on a past date means "unknown time" → the DB default, as before.
- */
+/** An unspecified time on a past diary day is anchored to local noon. */
 export function resolveEatenAt(choice: EatenAtChoice, dateISO: string, now = Date.now()): number | undefined {
-  const isToday = dateISO === todayISOOf(now);
-  if (choice.kind === 'now') return isToday ? undefined : localMidnight(dateISO) + 12 * 3_600_000;
+  const isToday = dateISO === toISODate(new Date(now));
+  if (choice.kind === 'now') return isToday ? undefined : clockOnDay(dateISO, 12 * 60);
   if (choice.kind === 'ago') {
-    const base = isToday ? now : localMidnight(dateISO) + 12 * 3_600_000; // past day: noon-ish anchor
+    const base = isToday ? now : clockOnDay(dateISO, 12 * 60);
     return Math.min(now, base - Math.max(0, choice.minutes) * 60_000);
   }
   const mins = parseHHMM(choice.hhmm);
   if (mins == null) return undefined;
-  return Math.min(now, localMidnight(dateISO) + mins * 60_000);
+  return Math.min(now, clockOnDay(dateISO, mins));
 }
 
 /** "13:40" for a timestamp, for the caption under the chips. */

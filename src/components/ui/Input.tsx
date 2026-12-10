@@ -47,9 +47,10 @@ export function Input({ label, suffix, multiline, error, helper, style, ...rest 
         }}
       >
         <TextInput
+          {...rest}
           accessibilityLabel={rest.accessibilityLabel ?? [label ?? rest.placeholder, suffix].filter(Boolean).join(', ')}
           accessibilityHint={error ?? helper ?? rest.accessibilityHint}
-          placeholderTextColor={theme.colors.textFaint}
+          placeholderTextColor={rest.placeholderTextColor ?? theme.colors.textFaint}
           multiline={multiline}
           onFocus={(e) => {
             setFocused(true);
@@ -71,7 +72,6 @@ export function Input({ label, suffix, multiline, error, helper, style, ...rest 
             },
             style,
           ]}
-          {...rest}
         />
         {suffix ? (
           <Text variant="label" color="textMuted" style={{ marginLeft: 6 }}>
